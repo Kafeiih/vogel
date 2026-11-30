@@ -7,6 +7,20 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+### Agregado
+
+- **`workflow`: guards por token.** `Engine.RegisterTokenGuard(nombre, TokenGuardFunc)`
+  registra una guard que recibe un `GuardInput`: el `Case` de siempre, el `Token` que
+  se mueve y `Scopes`, la ascendencia de su scope hasta la raíz. Así una condición que
+  se evalúa dentro de una rama paralela sabe qué rama la dispara. `Scopes` ya incluye
+  el scope que un split abrió en la misma llamada. Se usa en todas las evaluaciones de
+  guards: `Available`, `Move`, nodos de decisión, splits inclusivos y `Expire`.
+  `GuardFunc` y `RegisterGuard` no cambian. Las dos registraciones comparten los
+  nombres, y gana la última.
+- **`workflow`: lectura de scopes.** `Engine.Scopes(ctx, db, caseID)` devuelve todos
+  los scopes del caso, ordenados por `OpenedSeq`. `ScopeAncestry(scopes, id)` recorre
+  un scope hasta la raíz. Son de solo lectura y no tocan el esquema.
+
 ## [0.24.0] — 2026-11-27
 
 ### Agregado

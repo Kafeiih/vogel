@@ -190,7 +190,7 @@ func (e *Engine) Expire(ctx context.Context, db pgxtx.DBTX, in ExpireInput) (*Mo
 			if err != nil {
 				return nil, err
 			}
-			ok, err := fn(ctx, db, run.snapshot(tok, tok.Node))
+			ok, err := fn(ctx, db, run.guardInput(tok, tok.Node))
 			if err != nil {
 				return nil, fmt.Errorf("workflow: expire case %s: guard %q: %w", c.ID, tr.Guard, err)
 			}

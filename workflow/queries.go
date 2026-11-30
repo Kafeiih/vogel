@@ -109,6 +109,37 @@ func (e *Engine) Tokens(ctx context.Context, db pgxtx.DBTX, caseID uuid.UUID) ([
 	return out, nil
 }
 
+// Scopes returns every scope of caseID — its root scope and one per split,
+// open, joined or cancelled — ordered by OpenedSeq (the root first), then
+// ID. Pair it with ScopeAncestry to walk a token's scope up to the root.
+// Like Tokens it reads committed state: a guard that needs the scopes of the
+// call it runs in reads them from GuardInput.Scopes instead.
+func (e *Engine) Scopes(ctx context.Context, db pgxtx.DBTX, caseID uuid.UUID) ([]Scope, error) {
+	c, err := e.repo.GetByID(ctx, db, caseID)
+	if err != nil {
+		return nil, fmt.Errorf("workflow: scopes: %w", err)
+	}
+	d, err := e.resolveDefinition(c.Definition, c.Version)
+	if err != nil {
+		return nil, err
+	}
+	run, err := e.loadRun(ctx, db, c, d)
+	if err != nil {
+		return nil, fmt.Errorf("workflow: scopes: %w", err)
+	}
+	out := make([]Scope, len(run.scopes))
+	for i, s := range run.scopes {
+		out[i] = cloneScope(*s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].OpenedSeq != out[j].OpenedSeq {
+			return out[i].OpenedSeq < out[j].OpenedSeq
+		}
+		return out[i].ID.String() < out[j].ID.String()
+	})
+	return out, nil
+}
+
 // RefreshEligibility writes the resolved eligibility of every active token of
 // caseID that is stored without one, and reports whether it wrote anything.
 // Tokens migration 008 materialized have none (a node's eligibility lives in

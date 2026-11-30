@@ -60,7 +60,6 @@ func (e *Engine) AvailableFor(ctx context.Context, db pgxtx.DBTX, caseID, tokenI
 		}
 	}
 
-	snapshot := run.snapshot(tok, tok.Node)
 	out := make([]Transition, 0, len(candidates))
 	for i := range candidates {
 		tr := &candidates[i]
@@ -76,7 +75,7 @@ func (e *Engine) AvailableFor(ctx context.Context, db pgxtx.DBTX, caseID, tokenI
 		if err != nil {
 			return nil, err
 		}
-		ok, err := fn(ctx, db, snapshot)
+		ok, err := fn(ctx, db, run.guardInput(tok, tok.Node))
 		if err != nil {
 			return nil, fmt.Errorf("workflow: available transitions: guard %q: %w", tr.Guard, err)
 		}
@@ -335,7 +334,7 @@ func (e *Engine) MoveDetailed(ctx context.Context, db pgxtx.DBTX, in MoveInput) 
 		if err != nil {
 			return nil, err
 		}
-		ok, err := fn(ctx, db, run.snapshot(tok, tok.Node))
+		ok, err := fn(ctx, db, run.guardInput(tok, tok.Node))
 		if err != nil {
 			return nil, fmt.Errorf("workflow: move case %s: guard %q: %w", c.ID, transition.Guard, err)
 		}
@@ -388,7 +387,7 @@ func (e *Engine) MoveDetailed(ctx context.Context, db pgxtx.DBTX, in MoveInput) 
 // match, which should be unreachable against a validated Definition but
 // guards against one that reached the engine without going through
 // Validate.
-func (e *Engine) resolveRoute(ctx context.Context, db pgxtx.DBTX, routes []Transition, c Case) (Transition, error) {
+func (e *Engine) resolveRoute(ctx context.Context, db pgxtx.DBTX, routes []Transition, run *caseRun, tok *Token, node string) (Transition, error) {
 	for i := range routes {
 		route := &routes[i]
 		if route.Guard == "" {
@@ -399,9 +398,9 @@ func (e *Engine) resolveRoute(ctx context.Context, db pgxtx.DBTX, routes []Trans
 		if err != nil {
 			return Transition{}, err
 		}
-		ok, err := fn(ctx, db, c)
+		ok, err := fn(ctx, db, run.guardInput(tok, node))
 		if err != nil {
-			return Transition{}, fmt.Errorf("decision node %q: route %q: guard %q: %w", c.State, route.Action, route.Guard, err)
+			return Transition{}, fmt.Errorf("decision node %q: route %q: guard %q: %w", node, route.Action, route.Guard, err)
 		}
 		if ok {
 			return *route, nil
