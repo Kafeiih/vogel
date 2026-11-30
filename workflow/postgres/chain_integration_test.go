@@ -253,9 +253,10 @@ func TestMigration010_UpDownRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	connStr := startTestPostgres(t)
 	opts := silentOptions()
-	// The engine of this version needs 011 (workflow_token.outcome), so the
-	// data is written at 011 and 011 is rolled back before 010's Down.
-	require.NoError(t, migrate.UpTo(ctx, connStr, migrations.FS(), 11, opts))
+	// The engine of this version needs 011 (workflow_token.outcome) and 012
+	// (workflow_scope.split_token, join_token), so the data is written at 012
+	// and both are rolled back before 010's Down.
+	require.NoError(t, migrate.UpTo(ctx, connStr, migrations.FS(), 12, opts))
 	pool, err := pgxpool.New(ctx, connStr)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
@@ -285,6 +286,7 @@ func TestMigration010_UpDownRoundTrip(t *testing.T) {
 	c := openCaseWithEvents(t, pool, "v2-round-trip")
 	require.NoError(t, e.VerifyChain(ctx, pool, c.ID))
 
+	require.NoError(t, migrate.Down(ctx, connStr, migrations.FS(), opts)) // 012
 	require.NoError(t, migrate.Down(ctx, connStr, migrations.FS(), opts)) // 011
 	require.NoError(t, migrate.Down(ctx, connStr, migrations.FS(), opts)) // 010
 	assert.Zero(t, column(), "Down drops the column")

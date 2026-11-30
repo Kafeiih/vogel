@@ -24,14 +24,107 @@ import (
 // so it already holds scopes a split opened earlier in the same call, which
 // Engine.Scopes cannot see until that call commits.
 //
+// Lineage is BranchLineage of Token over every scope of the case, from the
+// same working copy as Scopes: the tokens of Token's own path back to the
+// case's first token, and the blocks that path left through a join.
+//
 // Token's other fields are the token's in-flight values at that point of the
 // call. Every guard call gets its own copy of every field: changing it changes
 // neither the case nor what the next guard sees. GuardInput may grow new
 // fields; build it with field names.
 type GuardInput struct {
-	Case   Case
-	Token  Token
-	Scopes []Scope
+	Case    Case
+	Token   Token
+	Scopes  []Scope
+	Lineage Lineage
+}
+
+// Lineage is a token's path through the parallel blocks of its case (see
+// BranchLineage).
+//
+// Tokens starts with the token itself and walks back, one token per step, to
+// the case's first token (whose ID is the case ID): through a split, to the
+// token that split consumed (Scope.SplitToken); through a join, to the token
+// that entered the joined block (that block's SplitToken). A token keeps its
+// ID while it moves inside its scope, so these are every token that carried
+// the branch.
+//
+// Joined lists, in the order the walk met them, the blocks the path left
+// through a join, each followed by every scope nested inside it, whatever
+// their status: the work of their branches belongs to the path from the join
+// on. A block a join policy closed early also lists its cancelled branches'
+// scopes; JoinRecord and JoinResult say which branches those were.
+//
+// What a branch may see is then whatever a token in Tokens wrote, plus
+// whatever was written inside a scope in Joined.
+type Lineage struct {
+	Tokens []uuid.UUID
+	Joined []uuid.UUID
+}
+
+// BranchLineage returns tok's Lineage over scopes, which must hold every
+// scope of tok's case (Engine.Scopes, not an ancestry). It needs tok.ID and
+// tok.ScopeID only. The walk stops early, keeping what it found, at a scope
+// missing from scopes, at a scope without SplitToken, or at a cycle.
+func BranchLineage(scopes []Scope, tok Token) Lineage {
+	byID := make(map[uuid.UUID]Scope, len(scopes))
+	byJoin := make(map[uuid.UUID]Scope, len(scopes))
+	children := make(map[uuid.UUID][]uuid.UUID, len(scopes))
+	for i := range scopes {
+		s := &scopes[i]
+		byID[s.ID] = *s
+		if s.JoinToken != uuid.Nil {
+			byJoin[s.JoinToken] = *s
+		}
+		if s.ParentID != nil {
+			children[*s.ParentID] = append(children[*s.ParentID], s.ID)
+		}
+	}
+	out := Lineage{Tokens: []uuid.UUID{tok.ID}}
+	seen := map[uuid.UUID]bool{tok.ID: true}
+	cur, scope := tok.ID, tok.ScopeID
+	for {
+		if block, ok := byJoin[cur]; ok {
+			// cur left block through its join: continue with the token
+			// that entered it, in the same scope as cur.
+			if block.SplitToken == uuid.Nil {
+				return out
+			}
+			out.Joined = appendSubtree(out.Joined, children, block.ID)
+			cur = block.SplitToken
+		} else {
+			// cur was emitted by its scope's split: continue with the
+			// token that split consumed, in the parent scope.
+			s, ok := byID[scope]
+			if !ok || s.ParentID == nil || s.SplitToken == uuid.Nil {
+				return out
+			}
+			cur, scope = s.SplitToken, *s.ParentID
+		}
+		if seen[cur] {
+			return out
+		}
+		seen[cur] = true
+		out.Tokens = append(out.Tokens, cur)
+	}
+}
+
+// appendSubtree appends id and every scope nested under it, breadth first.
+func appendSubtree(out []uuid.UUID, children map[uuid.UUID][]uuid.UUID, id uuid.UUID) []uuid.UUID {
+	queue := []uuid.UUID{id}
+	seen := map[uuid.UUID]bool{id: true}
+	for len(queue) > 0 {
+		next := queue[0]
+		queue = queue[1:]
+		out = append(out, next)
+		for _, c := range children[next] {
+			if !seen[c] {
+				seen[c] = true
+				queue = append(queue, c)
+			}
+		}
+	}
+	return out
 }
 
 // TokenGuardFunc is a GuardFunc that also receives the token the transition
@@ -49,8 +142,8 @@ type TokenGuardFunc func(ctx context.Context, db pgxtx.DBTX, in GuardInput) (boo
 // pointer with scopes.
 func ScopeAncestry(scopes []Scope, id uuid.UUID) []Scope {
 	byID := make(map[uuid.UUID]Scope, len(scopes))
-	for _, s := range scopes {
-		byID[s.ID] = s
+	for i := range scopes {
+		byID[scopes[i].ID] = scopes[i]
 	}
 	var out []Scope
 	seen := make(map[uuid.UUID]bool, len(scopes))
@@ -75,9 +168,10 @@ func (r *caseRun) guardInput(tok *Token, node string) GuardInput {
 		scopes[i] = *s
 	}
 	return GuardInput{
-		Case:   r.snapshot(tok, node),
-		Token:  cloneToken(*tok),
-		Scopes: ScopeAncestry(scopes, tok.ScopeID),
+		Case:    r.snapshot(tok, node),
+		Token:   cloneToken(*tok),
+		Scopes:  ScopeAncestry(scopes, tok.ScopeID),
+		Lineage: BranchLineage(scopes, *tok),
 	}
 }
 

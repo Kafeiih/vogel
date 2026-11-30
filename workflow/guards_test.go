@@ -300,3 +300,152 @@ func TestScopeAncestry(t *testing.T) {
 	got = ScopeAncestry([]Scope{loopA, loopB}, loopA.ID)
 	assert.Len(t, got, 2, "a cycle ends the walk instead of looping")
 }
+
+// lineageDefinition nests an AND block inside the "legal" branch of an outer
+// one, with a task before and after the inner block, and a decision right
+// after the inner join so a guard runs in the same call that joined it.
+func lineageDefinition() Definition {
+	return Definition{
+		Name:    "contract-lineage",
+		Version: 1,
+		Nodes: []Node{
+			{ID: "draft", Start: true},
+			{ID: "fork", Kind: NodeParallel, Join: "merge"},
+			{ID: "legal-intake"},
+			{ID: "fork2", Kind: NodeParallel, Join: "merge2"},
+			{ID: "contracts"},
+			{ID: "compliance"},
+			{ID: "merge2", Kind: NodeJoin},
+			{ID: "check2", Kind: NodeDecision},
+			{ID: "legal-wrap"},
+			{ID: "legal-alt"},
+			{ID: "finance"},
+			{ID: "merge", Kind: NodeJoin},
+			{ID: "signoff"},
+			{ID: "approved", Terminal: true},
+		},
+		Transitions: []Transition{
+			{From: "draft", To: "fork", Action: "submit"},
+			{From: "fork", To: "legal-intake", Action: "to-legal"},
+			{From: "fork", To: "finance", Action: "to-finance"},
+			{From: "legal-intake", To: "fork2", Action: "split"},
+			{From: "fork2", To: "contracts", Action: "to-contracts"},
+			{From: "fork2", To: "compliance", Action: "to-compliance"},
+			{From: "contracts", To: "merge2", Action: "clear"},
+			{From: "compliance", To: "merge2", Action: "clear"},
+			{From: "merge2", To: "check2", Action: "legal-joined"},
+			{From: "check2", To: "legal-wrap", Action: "wrap", Guard: "lineage"},
+			{From: "check2", To: "legal-alt", Action: "alt"},
+			{From: "legal-wrap", To: "merge", Action: "clear"},
+			{From: "legal-alt", To: "merge", Action: "clear"},
+			{From: "finance", To: "merge", Action: "clear"},
+			{From: "merge", To: "signoff", Action: "merged"},
+			{From: "signoff", To: "approved", Action: "approve", Guard: "lineage"},
+		},
+	}
+}
+
+func TestScopes_RecordSplitAndJoinTokens(t *testing.T) {
+	g := &guardRecorder{pass: true}
+	repo := newFakeRepository()
+	e := New(repo, Config{}, testLogger(), WithDefinitions(lineageDefinition()))
+	require.NoError(t, e.RegisterTokenGuard("lineage", g.fn))
+	c := openCase(t, e, "contract-lineage")
+	ctx := context.Background()
+
+	move(t, e, c.ID, uuid.Nil, "submit")
+	tokens := activeTokens(t, e, c.ID)
+	intake := tokens["legal-intake"]
+	move(t, e, c.ID, intake.ID, "split")
+	tokens = activeTokens(t, e, c.ID)
+
+	scopes, err := e.Scopes(ctx, nil, c.ID)
+	require.NoError(t, err)
+	require.Len(t, scopes, 3)
+	root, outer, inner := scopes[0], scopes[1], scopes[2]
+	assert.Equal(t, uuid.Nil, root.SplitToken, "the root has no split")
+	assert.Equal(t, uuid.Nil, root.JoinToken)
+	assert.Equal(t, c.ID, outer.SplitToken, "the outer split consumed the case's first token")
+	assert.Equal(t, intake.ID, inner.SplitToken, "the inner split consumed the legal branch token")
+	assert.Equal(t, uuid.Nil, inner.JoinToken, "an open block has no join token")
+
+	move(t, e, c.ID, tokens["contracts"].ID, "clear")
+	move(t, e, c.ID, tokens["compliance"].ID, "clear")
+	wrap := activeTokens(t, e, c.ID)["legal-wrap"]
+	scopes, err = e.Scopes(ctx, nil, c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, wrap.ID, scopes[2].JoinToken, "the inner join emitted the legal-wrap token")
+	assertInvariants(t, e, repo, c.ID)
+}
+
+func TestTokenGuard_LineageCrossesNestedSplitsAndJoins(t *testing.T) {
+	g := &guardRecorder{pass: true}
+	repo := newFakeRepository()
+	e := New(repo, Config{}, testLogger(), WithDefinitions(lineageDefinition()))
+	require.NoError(t, e.RegisterTokenGuard("lineage", g.fn))
+	c := openCase(t, e, "contract-lineage")
+
+	move(t, e, c.ID, uuid.Nil, "submit")
+	tokens := activeTokens(t, e, c.ID)
+	intake, finance := tokens["legal-intake"], tokens["finance"]
+	move(t, e, c.ID, intake.ID, "split")
+	tokens = activeTokens(t, e, c.ID)
+	move(t, e, c.ID, tokens["contracts"].ID, "clear")
+	move(t, e, c.ID, tokens["compliance"].ID, "clear")
+
+	// The decision after the inner join runs in the call that joined it.
+	in := g.last(t)
+	wrap := activeTokens(t, e, c.ID)["legal-wrap"]
+	assert.Equal(t, wrap.ID, in.Token.ID)
+	assert.Equal(t, []uuid.UUID{wrap.ID, intake.ID, c.ID}, in.Lineage.Tokens,
+		"the post-join token, the branch token that split, the case's first token")
+	inner := ScopeAncestry(in.Scopes, in.Token.ScopeID)
+	require.Len(t, inner, 2)
+	scopes, err := e.Scopes(context.Background(), nil, c.ID)
+	require.NoError(t, err)
+	innerID := scopes[2].ID
+	assert.Equal(t, []uuid.UUID{innerID}, in.Lineage.Joined, "the inner block is visible after its join")
+
+	move(t, e, c.ID, wrap.ID, "clear")
+	move(t, e, c.ID, finance.ID, "clear")
+	signoff := activeTokens(t, e, c.ID)["signoff"]
+	move(t, e, c.ID, signoff.ID, "approve")
+	in = g.last(t)
+	assert.Equal(t, []uuid.UUID{signoff.ID, c.ID}, in.Lineage.Tokens)
+	assert.Equal(t, []uuid.UUID{scopes[1].ID, innerID}, in.Lineage.Joined, "the outer block and the block nested in it")
+	assertInvariants(t, e, repo, c.ID)
+}
+
+func TestBranchLineage(t *testing.T) {
+	caseID := uuid.New()
+	t1, t2, tSub, tJoin, tLast := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	root := Scope{ID: caseID}
+	outer := Scope{ID: uuid.New(), ParentID: &root.ID, SplitToken: caseID}
+	inner := Scope{ID: uuid.New(), ParentID: &outer.ID, SplitToken: t1, JoinToken: tJoin}
+	deep := Scope{ID: uuid.New(), ParentID: &inner.ID, SplitToken: tSub}
+	second := Scope{ID: uuid.New(), ParentID: &outer.ID, SplitToken: tJoin, JoinToken: tLast}
+	scopes := []Scope{root, outer, inner, deep, second}
+
+	got := BranchLineage(scopes, Token{ID: t2, ScopeID: inner.ID})
+	assert.Equal(t, []uuid.UUID{t2, t1, caseID}, got.Tokens, "a sub-branch sees the branch that split it")
+	assert.Empty(t, got.Joined)
+
+	got = BranchLineage(scopes, Token{ID: tLast, ScopeID: outer.ID})
+	assert.Equal(t, []uuid.UUID{tLast, tJoin, t1, caseID}, got.Tokens, "two joins in a row in one branch")
+	assert.Equal(t, []uuid.UUID{second.ID, inner.ID, deep.ID}, got.Joined)
+
+	got = BranchLineage(scopes, Token{ID: caseID, ScopeID: caseID})
+	assert.Equal(t, []uuid.UUID{caseID}, got.Tokens)
+
+	got = BranchLineage(scopes, Token{ID: t2, ScopeID: uuid.New()})
+	assert.Equal(t, []uuid.UUID{t2}, got.Tokens, "an unknown scope ends the walk")
+
+	legacy := Scope{ID: uuid.New(), ParentID: &root.ID}
+	got = BranchLineage([]Scope{root, legacy}, Token{ID: t2, ScopeID: legacy.ID})
+	assert.Equal(t, []uuid.UUID{t2}, got.Tokens, "a scope without SplitToken ends the walk")
+
+	loopA, loopB := Scope{ID: uuid.New(), SplitToken: t1, JoinToken: t1}, Scope{ID: uuid.New()}
+	loopA.ParentID = &loopB.ID
+	got = BranchLineage([]Scope{loopA, loopB}, Token{ID: t1, ScopeID: loopB.ID})
+	assert.LessOrEqual(t, len(got.Tokens), 6, "a cycle ends the walk instead of looping")
+}

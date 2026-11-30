@@ -315,6 +315,7 @@ func (e *Engine) split(ctx context.Context, db pgxtx.DBTX, run *caseRun, tok *To
 	scope := &Scope{
 		ID: uuid.New(), CaseID: run.c.ID, ParentID: &parent,
 		SplitNode: node.ID, JoinNode: node.Join, Expected: len(taken), Status: ScopeOpen,
+		SplitToken: tok.ID,
 	}
 	branches := make([]*Token, len(taken))
 	ids := make([]uuid.UUID, len(taken))
@@ -457,6 +458,7 @@ func (e *Engine) tryJoin(ctx context.Context, db pgxtx.DBTX, run *caseRun, scope
 	}
 	scope.Status = ScopeJoined
 	scope.ClosedSeq = seq
+	scope.JoinToken = next.ID
 	run.touch(scope.ID)
 	rec.Scope = *scope
 

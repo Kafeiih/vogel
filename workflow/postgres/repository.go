@@ -35,7 +35,7 @@ const eventWriteColumns = eventColumns + `, token_id, scope_id, deadline_at`
 // migration 010).
 const eventReadColumns = eventColumns + `, COALESCE(token_id, case_id), COALESCE(scope_id, case_id), deadline_at, prev_digest, digest`
 
-const scopeColumns = `id, case_id, parent_id, split_node, join_node, expected, status, opened_seq, closed_seq`
+const scopeColumns = `id, case_id, parent_id, split_node, join_node, expected, status, opened_seq, closed_seq, split_token, join_token`
 
 //nolint:gosec // G101 false positive: a column list of workflow_token, not a credential
 const tokenColumns = `id, case_id, scope_id, node, position, unit, status, assigned_to, deadline_at,
@@ -416,19 +416,21 @@ func (r *Repository) ListOverdue(ctx context.Context, db pgxtx.DBTX, f workflow.
 
 // CreateScope inserts s.
 func (r *Repository) CreateScope(ctx context.Context, db pgxtx.DBTX, s *workflow.Scope) error {
-	if _, err := db.Exec(ctx, `INSERT INTO workflow_scope (`+scopeColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+	if _, err := db.Exec(ctx, `INSERT INTO workflow_scope (`+scopeColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		s.ID, s.CaseID, s.ParentID, s.SplitNode, s.JoinNode, s.Expected, string(s.Status), s.OpenedSeq, nullSeq(s.ClosedSeq),
+		nullUUID(s.SplitToken), nullUUID(s.JoinToken),
 	); err != nil {
 		return fmt.Errorf("workflow: create scope: %w", err)
 	}
 	return nil
 }
 
-// UpdateScope writes s's status and closed seq, the only fields that change
-// after a scope opens. A missing scope fails with workflow.ErrConflict.
+// UpdateScope writes s's status, closed seq and join token, the only fields
+// that change after a scope opens. A missing scope fails with
+// workflow.ErrConflict.
 func (r *Repository) UpdateScope(ctx context.Context, db pgxtx.DBTX, s *workflow.Scope) error {
-	tag, err := db.Exec(ctx, `UPDATE workflow_scope SET status = $2, closed_seq = $3 WHERE id = $1`,
-		s.ID, string(s.Status), nullSeq(s.ClosedSeq))
+	tag, err := db.Exec(ctx, `UPDATE workflow_scope SET status = $2, closed_seq = $3, join_token = $4 WHERE id = $1`,
+		s.ID, string(s.Status), nullSeq(s.ClosedSeq), nullUUID(s.JoinToken))
 	if err != nil {
 		return fmt.Errorf("workflow: update scope: %w", err)
 	}
@@ -451,12 +453,20 @@ func (r *Repository) ListScopes(ctx context.Context, db pgxtx.DBTX, caseID uuid.
 		var s workflow.Scope
 		var status string
 		var closed *int64
-		if err := rows.Scan(&s.ID, &s.CaseID, &s.ParentID, &s.SplitNode, &s.JoinNode, &s.Expected, &status, &s.OpenedSeq, &closed); err != nil {
+		var splitToken, joinToken *uuid.UUID
+		if err := rows.Scan(&s.ID, &s.CaseID, &s.ParentID, &s.SplitNode, &s.JoinNode, &s.Expected, &status, &s.OpenedSeq, &closed,
+			&splitToken, &joinToken); err != nil {
 			return nil, fmt.Errorf("workflow: list scopes: %w", err)
 		}
 		s.Status = workflow.ScopeStatus(status)
 		if closed != nil {
 			s.ClosedSeq = *closed
+		}
+		if splitToken != nil {
+			s.SplitToken = *splitToken
+		}
+		if joinToken != nil {
+			s.JoinToken = *joinToken
 		}
 		scopes = append(scopes, s)
 	}

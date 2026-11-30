@@ -938,6 +938,7 @@ func replay(t *testing.T, d Definition, c *Case, events []Event) ([]Token, []Sco
 			scopes[detail.Scope] = &Scope{
 				ID: detail.Scope, CaseID: c.ID, ParentID: &parent, SplitNode: detail.SplitNode,
 				JoinNode: split.Join, Expected: len(detail.Tokens), Status: ScopeOpen, OpenedSeq: ev.Seq,
+				SplitToken: ev.TokenID,
 			}
 			scopeOrder = append(scopeOrder, detail.Scope)
 		case EventWaiting:
@@ -951,7 +952,7 @@ func replay(t *testing.T, d Definition, c *Case, events []Event) ([]Token, []Sco
 				end(tokens[id], TokenConsumed, ev)
 			}
 			s := scopes[detail.Scope]
-			s.Status, s.ClosedSeq = ScopeJoined, ev.Seq
+			s.Status, s.ClosedSeq, s.JoinToken = ScopeJoined, ev.Seq, ev.TokenID
 			// A policy closing the round early cancels the scopes still open
 			// inside its block: only they can be open below a scope that joins.
 			inside := map[uuid.UUID]bool{detail.Scope: true}
@@ -1026,8 +1027,8 @@ func comparableScopes(scopes []Scope) map[uuid.UUID]string {
 		if s.ParentID != nil {
 			parent = s.ParentID.String()
 		}
-		out[s.ID] = fmt.Sprintf("parent=%s split=%s join=%s expected=%d status=%s opened=%d closed=%d",
-			parent, s.SplitNode, s.JoinNode, s.Expected, s.Status, s.OpenedSeq, s.ClosedSeq)
+		out[s.ID] = fmt.Sprintf("parent=%s split=%s join=%s expected=%d status=%s opened=%d closed=%d split_token=%s join_token=%s",
+			parent, s.SplitNode, s.JoinNode, s.Expected, s.Status, s.OpenedSeq, s.ClosedSeq, s.SplitToken, s.JoinToken)
 	}
 	return out
 }

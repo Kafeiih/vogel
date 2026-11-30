@@ -567,3 +567,130 @@ func TestEngine_TokenGuardAndScopesReadPostgres(t *testing.T) {
 	assert.Equal(t, workflow.ScopeJoined, scopes[1].Status)
 	assert.NotZero(t, scopes[1].ClosedSeq)
 }
+
+// nestedLineageTestDefinition nests an AND block inside the "legal" branch.
+func nestedLineageTestDefinition() workflow.Definition {
+	return workflow.Definition{
+		Name: "contract-nested", Version: 1,
+		Nodes: []workflow.Node{
+			{ID: "draft", Start: true},
+			{ID: "fork", Kind: workflow.NodeParallel, Join: "merge"},
+			{ID: "intake"},
+			{ID: "fork2", Kind: workflow.NodeParallel, Join: "merge2"},
+			{ID: "contracts"},
+			{ID: "compliance"},
+			{ID: "merge2", Kind: workflow.NodeJoin},
+			{ID: "wrap"},
+			{ID: "finance"},
+			{ID: "merge", Kind: workflow.NodeJoin},
+			{ID: "done", Terminal: true},
+		},
+		Transitions: []workflow.Transition{
+			{From: "draft", To: "fork", Action: "submit"},
+			{From: "fork", To: "intake", Action: "to-legal"},
+			{From: "fork", To: "finance", Action: "to-finance"},
+			{From: "intake", To: "fork2", Action: "split"},
+			{From: "fork2", To: "contracts", Action: "to-contracts"},
+			{From: "fork2", To: "compliance", Action: "to-compliance"},
+			{From: "contracts", To: "merge2", Action: "clear"},
+			{From: "compliance", To: "merge2", Action: "clear"},
+			{From: "merge2", To: "wrap", Action: "joined"},
+			{From: "wrap", To: "merge", Action: "clear"},
+			{From: "finance", To: "merge", Action: "clear"},
+			{From: "merge", To: "done", Action: "merged"},
+		},
+	}
+}
+
+func TestMigration012_StoresAndBackfillsScopeLineage(t *testing.T) {
+	ctx := context.Background()
+	connStr := startTestPostgres(t)
+	opts := silentOptions()
+	require.NoError(t, migrate.Up(ctx, connStr, migrations.FS(), opts))
+	pool, err := pgxpool.New(ctx, connStr)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	e := workflow.New(postgres.NewRepository(), workflow.Config{}, nil, workflow.WithDefinitions(nestedLineageTestDefinition()))
+	c, err := e.Open(ctx, pool, workflow.OpenInput{
+		Definition: "contract-nested", Domain: "contracts", ExternalID: "lineage", Actor: workflow.Actor{ID: "u1"},
+	})
+	require.NoError(t, err)
+	active := func() map[string]workflow.Token {
+		tokens, err := e.Tokens(ctx, pool, c.ID)
+		require.NoError(t, err)
+		out := make(map[string]workflow.Token)
+		for _, tok := range tokens {
+			if tok.Status == workflow.TokenActive {
+				out[tok.Node] = tok
+			}
+		}
+		return out
+	}
+	step := func(tokenID uuid.UUID, action string) {
+		inTx(t, pool, func(tx pgxtx.DBTX) error {
+			_, err := e.Move(ctx, tx, workflow.MoveInput{CaseID: c.ID, TokenID: tokenID, Action: action, Actor: workflow.Actor{ID: "u1"}})
+			return err
+		})
+	}
+	step(uuid.Nil, "submit")
+	intake := active()["intake"]
+	step(intake.ID, "split")
+	step(active()["contracts"].ID, "clear")
+	step(active()["compliance"].ID, "clear")
+	wrap := active()["wrap"]
+
+	scopes, err := e.Scopes(ctx, pool, c.ID)
+	require.NoError(t, err)
+	require.Len(t, scopes, 3)
+	assert.Equal(t, uuid.Nil, scopes[0].SplitToken, "NULL reads as uuid.Nil")
+	assert.Equal(t, c.ID, scopes[1].SplitToken)
+	assert.Equal(t, uuid.Nil, scopes[1].JoinToken, "the outer block is still open")
+	assert.Equal(t, intake.ID, scopes[2].SplitToken)
+	assert.Equal(t, wrap.ID, scopes[2].JoinToken, "UpdateScope wrote the join token")
+	lineage := workflow.BranchLineage(scopes, wrap)
+	assert.Equal(t, []uuid.UUID{wrap.ID, intake.ID, c.ID}, lineage.Tokens)
+	assert.Equal(t, []uuid.UUID{scopes[2].ID}, lineage.Joined)
+
+	nullable := func() int {
+		var n int
+		require.NoError(t, pool.QueryRow(ctx, `
+            SELECT count(*) FROM information_schema.columns
+            WHERE table_name = 'workflow_scope' AND column_name IN ('split_token', 'join_token') AND is_nullable = 'YES'`).Scan(&n))
+		return n
+	}
+	assert.Equal(t, 2, nullable())
+
+	// Down drops the columns; Up rebuilds them from the split and joined events.
+	require.NoError(t, migrate.Down(ctx, connStr, migrations.FS(), opts))
+	assert.Zero(t, nullable(), "Down drops the columns")
+	require.NoError(t, migrate.Up(ctx, connStr, migrations.FS(), opts))
+	assert.Equal(t, 2, nullable())
+	backfilled, err := e.Scopes(ctx, pool, c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, scopes, backfilled, "the backfill restores what the engine wrote")
+
+	// The backfill statements only fill NULLs, so running them again after an
+	// older binary wrote scopes without the columns is safe.
+	_, err = pool.Exec(ctx, `UPDATE workflow_scope SET split_token = NULL, join_token = NULL WHERE case_id = $1`, c.ID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, backfillScopeLineage)
+	require.NoError(t, err)
+	again, err := e.Scopes(ctx, pool, c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, scopes, again)
+}
+
+// backfillScopeLineage is the statement docs/MIGRATION_GUIDE.md gives to run
+// the backfill of migration 012 again.
+const backfillScopeLineage = `
+UPDATE workflow_scope s SET split_token = e.token_id
+FROM workflow_event e
+WHERE e.kind = 'split' AND e.case_id = s.case_id
+  AND e.detail->>'scope' = s.id::text
+  AND s.split_token IS NULL AND e.token_id IS NOT NULL;
+
+UPDATE workflow_scope s SET join_token = e.token_id
+FROM workflow_event e
+WHERE e.kind = 'joined' AND e.scope_id = s.id
+  AND s.join_token IS NULL AND e.token_id IS NOT NULL;`

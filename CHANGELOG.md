@@ -7,6 +7,29 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+### Agregado
+
+- **`workflow`: linaje de ramas.** `Scope.SplitToken` es el token que consumió el split y
+  `Scope.JoinToken` el que emitió el join. `BranchLineage(scopes, token)` los recorre y
+  devuelve un `Lineage`: los tokens que llevaron la rama hasta el primero del caso, y los
+  bloques de los que salió por un join, con sus scopes anidados. `GuardInput.Lineage` lo
+  trae calculado desde la copia de trabajo de la llamada. Así una aplicación puede
+  mostrarle a cada rama solo la raíz y su camino, también con splits anidados. Un scope
+  es el bloque entero, no una rama, así que filtrar por scope no alcanza.
+
+### Migraciones
+
+- **`012_workflow_scope_lineage.sql`** agrega `workflow_scope.split_token` y
+  `join_token`, nulas y sin clave foránea, y las rellena desde los eventos `split` y
+  `joined`. Es obligatoria antes de desplegar. Si un binario anterior sigue escribiendo
+  después de migrar, hay que volver a correr el relleno (`docs/MIGRATION_GUIDE.md`). Los
+  eventos y su esquema no cambian. Un `Repository` propio debe persistir los dos campos.
+
+### Corregido
+
+- **`docs/workflow.md`** decía que guardar cada dato con su scope bastaba para separar
+  las ramas. No basta: todas las ramas de un bloque comparten el scope.
+
 ## [0.25.0] — 2026-11-30
 
 ### Agregado

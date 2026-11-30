@@ -167,9 +167,35 @@ token en el ámbito padre. Puede encadenar un join externo. Con una
 
 `Engine.Scopes` lista los scopes de un caso (la raíz y uno por split, abiertos,
 unidos o cancelados), ordenados por `OpenedSeq`, con la raíz primero.
-`ScopeAncestry(scopes, id)` recorre un scope hacia arriba hasta la raíz. Con eso, una
-aplicación que guarda cada dato junto al scope de la rama que lo escribió puede
-mostrarle a cada rama solo la raíz y su propio camino.
+`ScopeAncestry(scopes, id)` recorre un scope hacia arriba hasta la raíz.
+
+Un scope es el bloque entero, no una rama: todos los tokens que emite un split comparten
+su `ScopeID`, así que filtrar por scope no separa ramas hermanas. Lo que distingue a una
+rama es su token, que conserva el id mientras avanza dentro del scope.
+
+### Linaje de una rama
+
+`Scope.SplitToken` es el token que el split consumió al abrir el scope, y
+`Scope.JoinToken` el token que el join emitió en el scope padre. Los dos son `uuid.Nil` en
+la raíz, y `JoinToken` lo es mientras el bloque esté abierto.
+
+`BranchLineage(scopes, token)` los recorre y devuelve un `Lineage`:
+
+- `Tokens`: el token mismo y, hacia atrás, cada token que llevó esa rama hasta el
+  primero del caso (cuyo id es el del caso). Al cruzar un split va al token que el split
+  consumió, y al cruzar un join, al token que entró al bloque unido.
+- `Joined`: los bloques de los que el camino salió por un join, cada uno seguido de los
+  scopes anidados en él, en cualquier estado. Un bloque que una política cerró antes
+  incluye los scopes de sus ramas canceladas; `JoinRecord` y `JoinResult` dicen cuáles
+  fueron.
+
+Una aplicación que guarda cada dato con el token y el scope que lo escribieron le muestra
+a una rama lo que escribió un token de `Tokens`, más lo escrito dentro de un scope de
+`Joined`. Así cada rama ve la raíz y su propio camino, también con splits anidados, y lo
+que hicieron las ramas de un bloque pasa a ser visible después de su join.
+
+`BranchLineage` necesita todos los scopes del caso (`Engine.Scopes`), no solo una
+ascendencia. Dentro de una guard se usa `GuardInput.Lineage`, que ya viene calculado.
 
 ### Guards por token
 
@@ -181,9 +207,10 @@ recibe un `GuardInput`:
 - `Token`: el token que se mueve, parado en el nodo que se evalúa. En un split
   inclusivo es el token que llega al split.
 - `Scopes`: la ascendencia de `Token.ScopeID`, desde ese scope hasta la raíz.
+- `Lineage`: el [linaje](#linaje-de-una-rama) de `Token`.
 
-`Scopes` sale de la copia de trabajo de la llamada, así que ya incluye el scope que
-un split abrió en esa misma llamada. Por ejemplo, un nodo de decisión al principio
+`Scopes` y `Lineage` salen de la copia de trabajo de la llamada, así que ya incluyen el
+scope que un split abrió, o el join que se cerró, en esa misma llamada. Por ejemplo, un nodo de decisión al principio
 de una rama lo ve, aunque `Engine.Scopes` todavía no lo vea porque la transacción
 no hizo commit.
 
@@ -499,6 +526,7 @@ tabla de versión (`workflow_db_version`), independiente de la de `audit`.
 | `009_workflow_token_expired.sql` | Agrega `workflow_token.expired_deadline_at`, el plazo que `Engine.Expire` marcó como vencido. |
 | `010_workflow_event_digest_v2.sql` | Agrega `workflow_event.deadline_at` (el plazo con el que el token entró al nodo) y reemplaza el digest de la cadena por la v2, que además cubre `token_id`, `scope_id` y `deadline_at`. |
 | `011_workflow_token_outcome.sql` | Agrega `workflow_token.outcome`, nula y sin relleno: lo que respondió una rama en un join con política. El evento `waiting` guarda lo mismo en su `detail`, que el digest v2 ya cubre, así que no hay digest v3. |
+| `012_workflow_scope_lineage.sql` | Agrega `workflow_scope.split_token` y `join_token`, nulas y sin clave foránea: el token que consumió el split y el que emitió el join. Las rellena desde los eventos `split` y `joined`, que ya los guardan. Los eventos no cambian. |
 
 ### Cuidados al desplegar
 
@@ -521,6 +549,11 @@ tabla de versión (`workflow_db_version`), independiente de la de `audit`.
   casos sin política, y un binario anterior falla con `ErrUnsupportedEventSchema` al leer
   esos casos. Reemplazar todos los binarios juntos y corregir hacia adelante. Su `Down` borra
   las respuestas de los tokens en espera, así que correrlo sólo sin rondas abiertas.
+- **012:** es obligatoria antes de desplegar, porque el repositorio lee y escribe las
+  columnas. Un binario anterior que siga corriendo crea scopes sin ellas: cuando ya no
+  quede ninguno, volver a correr el relleno (ver
+  [`MIGRATION_GUIDE.md`](MIGRATION_GUIDE.md)). Su `Down` borra los valores, y aplicar la
+  012 de nuevo los reconstruye desde los eventos.
 
 ## Errores y `workflowhttp`
 
