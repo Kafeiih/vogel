@@ -237,7 +237,7 @@ func (e *Engine) route(ctx context.Context, db pgxtx.DBTX, run *caseRun, tok *To
 			if hops >= maxDecisionHops {
 				return ErrTooManyDecisionHops
 			}
-			route, err := e.resolveRoute(ctx, db, run.d.TransitionsFrom(next.ID), run.snapshot(tok, next.ID))
+			route, err := e.resolveRoute(ctx, db, run.d.TransitionsFrom(next.ID), run, tok, next.ID)
 			if err != nil {
 				return err
 			}
@@ -284,7 +284,6 @@ func (e *Engine) split(ctx context.Context, db pgxtx.DBTX, run *caseRun, tok *To
 	if node.Kind == NodeParallel {
 		taken = routes
 	} else {
-		snapshot := run.snapshot(tok, node.ID)
 		var fallback []Transition
 		for i := range routes {
 			r := &routes[i]
@@ -296,7 +295,7 @@ func (e *Engine) split(ctx context.Context, db pgxtx.DBTX, run *caseRun, tok *To
 			if err != nil {
 				return err
 			}
-			ok, err := fn(ctx, db, snapshot)
+			ok, err := fn(ctx, db, run.guardInput(tok, node.ID))
 			if err != nil {
 				return fmt.Errorf("inclusive split %q: route %q: guard %q: %w", node.ID, r.Action, r.Guard, err)
 			}

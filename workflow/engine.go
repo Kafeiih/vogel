@@ -65,7 +65,7 @@ type Engine struct {
 	mu          sync.RWMutex
 	definitions map[string]Definition // by Key(): "Name@Version"
 	latest      map[string]Definition // by bare Name -> highest registered Version
-	guards      map[string]GuardFunc
+	guards      map[string]TokenGuardFunc
 
 	// effectSink receives the events Open and Move append; nil means no
 	// definition may declare effects. Set only at construction.
@@ -142,7 +142,7 @@ func New(repo Repository, cfg Config, logger *slog.Logger, opts ...Option) *Engi
 		assignees:   cfg.Assignees,
 		definitions: make(map[string]Definition),
 		latest:      make(map[string]Definition),
-		guards:      make(map[string]GuardFunc),
+		guards:      make(map[string]TokenGuardFunc),
 	}
 
 	for _, opt := range opts {
@@ -244,7 +244,9 @@ func (e *Engine) dispatch(ctx context.Context, db pgxtx.DBTX, d Definition, c Ca
 }
 
 // RegisterGuard registers fn under name. Overwriting an existing name is
-// allowed but logged at Warn.
+// allowed but logged at Warn. Guards registered with RegisterGuard and
+// RegisterTokenGuard share one set of names: the last registration under a
+// name wins, whichever kind it is.
 func (e *Engine) RegisterGuard(name string, fn GuardFunc) error {
 	if name == "" {
 		return errors.New("workflow: register guard: name is required")
@@ -252,7 +254,26 @@ func (e *Engine) RegisterGuard(name string, fn GuardFunc) error {
 	if fn == nil {
 		return errors.New("workflow: register guard: fn is required")
 	}
+	return e.registerGuard(name, func(ctx context.Context, db pgxtx.DBTX, in GuardInput) (bool, error) {
+		return fn(ctx, db, in.Case)
+	})
+}
 
+// RegisterTokenGuard registers fn under name, like RegisterGuard, for a guard
+// that also needs the token the transition moves and its scope ancestry (see
+// GuardInput). A transition names it through Transition.Guard exactly as it
+// names a GuardFunc.
+func (e *Engine) RegisterTokenGuard(name string, fn TokenGuardFunc) error {
+	if name == "" {
+		return errors.New("workflow: register guard: name is required")
+	}
+	if fn == nil {
+		return errors.New("workflow: register guard: fn is required")
+	}
+	return e.registerGuard(name, fn)
+}
+
+func (e *Engine) registerGuard(name string, fn TokenGuardFunc) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -303,8 +324,9 @@ func (e *Engine) resolveDefinition(name string, version int) (Definition, error)
 	return d, nil
 }
 
-// lookupGuard returns the GuardFunc registered under name.
-func (e *Engine) lookupGuard(name string) (GuardFunc, error) {
+// lookupGuard returns the guard registered under name, by RegisterGuard or
+// RegisterTokenGuard.
+func (e *Engine) lookupGuard(name string) (TokenGuardFunc, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 

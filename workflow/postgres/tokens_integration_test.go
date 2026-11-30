@@ -527,3 +527,43 @@ func TestInbox_KeepsCaseOrderInPostgres(t *testing.T) {
 	assert.Equal(t, "legal", items[0].Token.Node, "inside a case, tokens in the order they entered")
 	assert.Equal(t, "finance", items[1].Token.Node)
 }
+
+func TestEngine_TokenGuardAndScopesReadPostgres(t *testing.T) {
+	pool := startTestPool(t)
+	e, _ := tokenTestEngine(t, nil)
+	var seen []workflow.GuardInput
+	require.NoError(t, e.RegisterTokenGuard("pause", func(_ context.Context, _ pgxtx.DBTX, in workflow.GuardInput) (bool, error) {
+		seen = append(seen, in)
+		return true, nil
+	}))
+	c, active := splitCase(t, pool, e, "", "token-guard-scopes")
+	ctx := context.Background()
+
+	scopes, err := e.Scopes(ctx, pool, c.ID)
+	require.NoError(t, err)
+	require.Len(t, scopes, 2)
+	assert.Equal(t, c.ID, scopes[0].ID)
+	branch := scopes[1]
+	assert.Equal(t, workflow.ScopeOpen, branch.Status)
+	assert.Equal(t, active["legal"].ScopeID, branch.ID)
+
+	for _, node := range []string{"legal", "finance"} {
+		inTx(t, pool, func(tx pgxtx.DBTX) error {
+			_, err := e.Move(ctx, tx, workflow.MoveInput{CaseID: c.ID, TokenID: active[node].ID, Action: "clear", Actor: workflow.Actor{ID: "u1"}})
+			return err
+		})
+	}
+	require.Len(t, seen, 2)
+	for i, node := range []string{"legal", "finance"} {
+		assert.Equal(t, active[node].ID, seen[i].Token.ID)
+		require.Len(t, seen[i].Scopes, 2)
+		assert.Equal(t, branch.ID, seen[i].Scopes[0].ID)
+		assert.Equal(t, c.ID, seen[i].Scopes[1].ID)
+	}
+
+	scopes, err = e.Scopes(ctx, pool, c.ID)
+	require.NoError(t, err)
+	require.Len(t, scopes, 2)
+	assert.Equal(t, workflow.ScopeJoined, scopes[1].Status)
+	assert.NotZero(t, scopes[1].ClosedSeq)
+}

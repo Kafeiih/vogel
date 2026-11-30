@@ -112,32 +112,6 @@ func (f *fakeRepository) ListTokens(_ context.Context, _ pgxtx.DBTX, caseID uuid
 	return out, nil
 }
 
-// cloneToken and cloneScope copy the pointer fields, so a stored row never
-// aliases the engine's working copy.
-func cloneToken(t Token) Token {
-	if t.DeadlineAt != nil {
-		d := *t.DeadlineAt
-		t.DeadlineAt = &d
-	}
-	if t.EndedAt != nil {
-		d := *t.EndedAt
-		t.EndedAt = &d
-	}
-	if t.ExpiredDeadline != nil {
-		d := *t.ExpiredDeadline
-		t.ExpiredDeadline = &d
-	}
-	return t
-}
-
-func cloneScope(s Scope) Scope {
-	if s.ParentID != nil {
-		p := *s.ParentID
-		s.ParentID = &p
-	}
-	return s
-}
-
 func extKey(tenant, domain, externalID string) string {
 	return tenant + "\x00" + domain + "\x00" + externalID
 }

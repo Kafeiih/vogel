@@ -165,6 +165,32 @@ que esperan más los cancelados suman `Scope.Expected`, los consume y sigue con 
 token en el ámbito padre. Puede encadenar un join externo. Con una
 [política](#políticas-de-join), el join puede disparar antes.
 
+`Engine.Scopes` lista los scopes de un caso (la raíz y uno por split, abiertos,
+unidos o cancelados), ordenados por `OpenedSeq`, con la raíz primero.
+`ScopeAncestry(scopes, id)` recorre un scope hacia arriba hasta la raíz. Con eso, una
+aplicación que guarda cada dato junto al scope de la rama que lo escribió puede
+mostrarle a cada rama solo la raíz y su propio camino.
+
+### Guards por token
+
+Un `GuardFunc` recibe solo el `Case`. Una guard que se evalúa dentro de una rama y
+necesita saber qué token la dispara se registra con `Engine.RegisterTokenGuard` y
+recibe un `GuardInput`:
+
+- `Case`: el mismo snapshot que recibe un `GuardFunc`.
+- `Token`: el token que se mueve, parado en el nodo que se evalúa. En un split
+  inclusivo es el token que llega al split.
+- `Scopes`: la ascendencia de `Token.ScopeID`, desde ese scope hasta la raíz.
+
+`Scopes` sale de la copia de trabajo de la llamada, así que ya incluye el scope que
+un split abrió en esa misma llamada. Por ejemplo, un nodo de decisión al principio
+de una rama lo ve, aunque `Engine.Scopes` todavía no lo vea porque la transacción
+no hizo commit.
+
+Las dos clases de guard comparten los nombres: la última registración gana. Rigen
+las mismas reglas que en un `GuardFunc` (ver su documentación). Todo el `GuardInput`
+es una copia, así que modificarlo no cambia el caso.
+
 ### Políticas de join
 
 Un bloque `NodeParallel` puede declarar cómo deciden sus ramas con `Node.JoinPolicy`.
@@ -347,8 +373,8 @@ disparados.
 «el único token activo». Con varios tokens fallan con `ErrTokenRequired`, y con un
 token que no está activo, con `ErrTokenNotFound`.
 
-También trabajan por token `Engine.AvailableFor`, `Engine.EligibilityForToken` y
-`Engine.Tokens`.
+También trabajan por token `Engine.AvailableFor`, `Engine.EligibilityForToken`,
+`Engine.Tokens` y las [guards por token](#guards-por-token).
 
 `Case.State`, `Case.AssignedTo` y `Case.DeadlineAt` son proyecciones: quedan vacías
 mientras hay varios tokens activos, y el plazo es el más próximo.
