@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-11-30
+
 ### Agregado
 
 - **`workflow`: linaje de ramas.** `Scope.SplitToken` es el token que consumió el split y
