@@ -405,6 +405,7 @@ func TestTokenGuard_LineageCrossesNestedSplitsAndJoins(t *testing.T) {
 	require.NoError(t, err)
 	innerID := scopes[2].ID
 	assert.Equal(t, []uuid.UUID{innerID}, in.Lineage.Joined, "the inner block is visible after its join")
+	assert.True(t, in.Lineage.Complete, "the working copy already holds the join token")
 
 	move(t, e, c.ID, wrap.ID, "clear")
 	move(t, e, c.ID, finance.ID, "clear")
@@ -413,6 +414,7 @@ func TestTokenGuard_LineageCrossesNestedSplitsAndJoins(t *testing.T) {
 	in = g.last(t)
 	assert.Equal(t, []uuid.UUID{signoff.ID, c.ID}, in.Lineage.Tokens)
 	assert.Equal(t, []uuid.UUID{scopes[1].ID, innerID}, in.Lineage.Joined, "the outer block and the block nested in it")
+	assert.True(t, in.Lineage.Complete)
 	assertInvariants(t, e, repo, c.ID)
 }
 
@@ -448,4 +450,35 @@ func TestBranchLineage(t *testing.T) {
 	loopA.ParentID = &loopB.ID
 	got = BranchLineage([]Scope{loopA, loopB}, Token{ID: t1, ScopeID: loopB.ID})
 	assert.LessOrEqual(t, len(got.Tokens), 6, "a cycle ends the walk instead of looping")
+}
+
+func TestBranchLineage_ReportsAnIncompleteWalk(t *testing.T) {
+	caseID := uuid.New()
+	intake, wrap := uuid.New(), uuid.New()
+	root := Scope{ID: caseID}
+	outer := Scope{ID: uuid.New(), ParentID: &root.ID, SplitToken: caseID}
+	inner := Scope{ID: uuid.New(), ParentID: &outer.ID, SplitToken: intake, JoinToken: wrap, Status: ScopeJoined}
+
+	got := BranchLineage([]Scope{root, outer, inner}, Token{ID: wrap, ScopeID: outer.ID})
+	assert.True(t, got.Complete, "the walk reached the case's first token")
+	assert.Equal(t, []uuid.UUID{wrap, intake, caseID}, got.Tokens)
+
+	// An older binary joined the inner block without recording its join token:
+	// the walk cannot tell wrap came from that join, so it stops instead of
+	// treating wrap as a token the outer split emitted.
+	inner.JoinToken = uuid.Nil
+	got = BranchLineage([]Scope{root, outer, inner}, Token{ID: wrap, ScopeID: outer.ID})
+	assert.False(t, got.Complete)
+	assert.Equal(t, []uuid.UUID{wrap}, got.Tokens)
+	assert.Empty(t, got.Joined)
+
+	legacy := Scope{ID: uuid.New(), ParentID: &root.ID}
+	got = BranchLineage([]Scope{root, legacy}, Token{ID: wrap, ScopeID: legacy.ID})
+	assert.False(t, got.Complete, "a scope without SplitToken")
+
+	got = BranchLineage([]Scope{root}, Token{ID: wrap, ScopeID: caseID})
+	assert.False(t, got.Complete, "a root token other than the case's first needs the join that emitted it")
+
+	got = BranchLineage(nil, Token{ID: wrap, ScopeID: uuid.New()})
+	assert.False(t, got.Complete, "an unknown scope")
 }

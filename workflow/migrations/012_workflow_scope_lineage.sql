@@ -12,7 +12,8 @@
 -- Backfill: the history already holds both values. A "split" event names the
 -- consumed token (token_id) and the scope it opened (detail.scope); a
 -- "joined" event names the emitted token (token_id) and the scope that joined
--- (scope_id). Only NULL columns are filled, so the statements can run again
+-- (scope_id). Both kinds always carry token_id: migration 008 added the
+-- column together with splits and joins. Only NULL columns are filled, so the statements can run again
 -- (docs/MIGRATION_GUIDE.md) after an older binary wrote scopes without them.
 -- workflow_event is only read: the append-only triggers of 005 stay enabled.
 -- The "split" statement has no index on detail->>'scope', so on a large

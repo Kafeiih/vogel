@@ -55,21 +55,32 @@ type GuardInput struct {
 // on. A block a join policy closed early also lists its cancelled branches'
 // scopes; JoinRecord and JoinResult say which branches those were.
 //
+// Complete reports that the walk reached the case's first token. When it is
+// false the walk stopped early and Tokens and Joined hold only what it found
+// up to there: a scope missing from the list, a scope without SplitToken, a
+// joined block without JoinToken (a scope written before migration 012 by an
+// older binary, until its backfill runs again), or a cycle.
+//
 // What a branch may see is then whatever a token in Tokens wrote, plus
 // whatever was written inside a scope in Joined.
 type Lineage struct {
-	Tokens []uuid.UUID
-	Joined []uuid.UUID
+	Tokens   []uuid.UUID
+	Joined   []uuid.UUID
+	Complete bool
 }
 
 // BranchLineage returns tok's Lineage over scopes, which must hold every
 // scope of tok's case (Engine.Scopes, not an ancestry). It needs tok.ID and
-// tok.ScopeID only. The walk stops early, keeping what it found, at a scope
-// missing from scopes, at a scope without SplitToken, or at a cycle.
+// tok.ScopeID only. The walk stops early, keeping what it found and leaving
+// Lineage.Complete false, rather than guess a step it cannot prove.
 func BranchLineage(scopes []Scope, tok Token) Lineage {
 	byID := make(map[uuid.UUID]Scope, len(scopes))
 	byJoin := make(map[uuid.UUID]Scope, len(scopes))
 	children := make(map[uuid.UUID][]uuid.UUID, len(scopes))
+	// unrecorded holds the scopes with a child block that joined without a
+	// JoinToken: a token there may have come from that join, so the walk
+	// cannot take it for one its scope's split emitted.
+	unrecorded := make(map[uuid.UUID]bool)
 	for i := range scopes {
 		s := &scopes[i]
 		byID[s.ID] = *s
@@ -78,6 +89,9 @@ func BranchLineage(scopes []Scope, tok Token) Lineage {
 		}
 		if s.ParentID != nil {
 			children[*s.ParentID] = append(children[*s.ParentID], s.ID)
+			if s.Status == ScopeJoined && s.JoinToken == uuid.Nil {
+				unrecorded[*s.ParentID] = true
+			}
 		}
 	}
 	out := Lineage{Tokens: []uuid.UUID{tok.ID}}
@@ -93,10 +107,18 @@ func BranchLineage(scopes []Scope, tok Token) Lineage {
 			out.Joined = appendSubtree(out.Joined, children, block.ID)
 			cur = block.SplitToken
 		} else {
-			// cur was emitted by its scope's split: continue with the
-			// token that split consumed, in the parent scope.
+			// cur was emitted by its scope's split (or, in the root scope,
+			// is the case's first token): continue with the token that
+			// split consumed, in the parent scope.
 			s, ok := byID[scope]
-			if !ok || s.ParentID == nil || s.SplitToken == uuid.Nil {
+			if !ok || unrecorded[scope] {
+				return out
+			}
+			if s.ParentID == nil {
+				out.Complete = cur == s.ID
+				return out
+			}
+			if s.SplitToken == uuid.Nil {
 				return out
 			}
 			cur, scope = s.SplitToken, *s.ParentID

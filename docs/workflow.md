@@ -188,6 +188,12 @@ la raíz, y `JoinToken` lo es mientras el bloque esté abierto.
   scopes anidados en él, en cualquier estado. Un bloque que una política cerró antes
   incluye los scopes de sus ramas canceladas; `JoinRecord` y `JoinResult` dicen cuáles
   fueron.
+- `Complete`: si el recorrido llegó al primer token del caso. Si es `false`, el recorrido
+  se detuvo antes, sin adivinar un paso que no puede probar: un scope que falta, un scope
+  sin `SplitToken`, o un bloque unido sin `JoinToken` (lo unió un binario anterior a la
+  012 y el relleno todavía no se volvió a correr). `Tokens` y `Joined` traen entonces solo
+  lo que encontró, y conviene tratar el caso como un error en vez de mostrar menos datos
+  sin avisar.
 
 Una aplicación que guarda cada dato con el token y el scope que lo escribieron le muestra
 a una rama lo que escribió un token de `Tokens`, más lo escrito dentro de un scope de

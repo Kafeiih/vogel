@@ -12,7 +12,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 - **`workflow`: linaje de ramas.** `Scope.SplitToken` es el token que consumió el split y
   `Scope.JoinToken` el que emitió el join. `BranchLineage(scopes, token)` los recorre y
   devuelve un `Lineage`: los tokens que llevaron la rama hasta el primero del caso, y los
-  bloques de los que salió por un join, con sus scopes anidados. `GuardInput.Lineage` lo
+  bloques de los que salió por un join, con sus scopes anidados. `Lineage.Complete` avisa
+  si el recorrido se detuvo antes de llegar al primer token del caso. `GuardInput.Lineage` lo
   trae calculado desde la copia de trabajo de la llamada. Así una aplicación puede
   mostrarle a cada rama solo la raíz y su camino, también con splits anidados. Un scope
   es el bloque entero, no una rama, así que filtrar por scope no alcanza.

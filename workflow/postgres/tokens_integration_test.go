@@ -651,6 +651,7 @@ func TestMigration012_StoresAndBackfillsScopeLineage(t *testing.T) {
 	lineage := workflow.BranchLineage(scopes, wrap)
 	assert.Equal(t, []uuid.UUID{wrap.ID, intake.ID, c.ID}, lineage.Tokens)
 	assert.Equal(t, []uuid.UUID{scopes[2].ID}, lineage.Joined)
+	assert.True(t, lineage.Complete)
 
 	nullable := func() int {
 		var n int
