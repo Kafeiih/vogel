@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.25.0] — 2026-11-30
+
 ### Agregado
 
 - **`workflow`: guards por token.** `Engine.RegisterTokenGuard(nombre, TokenGuardFunc)`
