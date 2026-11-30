@@ -1205,7 +1205,7 @@ guardas), `Case`, `Event`, y el puerto `Repository`
 `Update`, `AppendEvent`, `ListEvents`, `ListWorkItems`,
 `AdvanceLastSeq`, `ListParticipated`, `ListEventDigests` y los métodos de
 tokens y scopes). Su migración de
-esquema propia (`001_create_workflow.sql` a `011_workflow_token_outcome.sql`, tabla de versión
+esquema propia (`001_create_workflow.sql` a `012_workflow_scope_lineage.sql`, tabla de versión
 `workflow_db_version`) se aplica solo si la app decide usarlo — no es parte
 de la migración del código duplicado existente.
 
@@ -1355,6 +1355,41 @@ es opcional. Lo único obligatorio al actualizar es la migración.
 Un `Repository` propio no cambia de interfaz, pero debe persistir `Token.Outcome`. Un
 consumidor con `workflow/postgres.Repository` no tiene que hacer nada. Cómo se declaran las
 políticas y las reglas está en la [guía de `workflow`](workflow.md#políticas-de-join).
+
+#### Linaje de ramas
+
+`Scope.SplitToken` y `Scope.JoinToken` son opcionales de usar, pero la migración no.
+
+1. **Aplicar la `012_workflow_scope_lineage.sql` antes de arrancar los binarios nuevos**,
+   porque el repositorio lee y escribe `workflow_scope.split_token` y `join_token`. Son
+   nulas, y la migración las rellena desde los eventos `split` y `joined`.
+2. **Volver a correr el relleno si un binario anterior siguió escribiendo** después de la
+   migración: sus scopes quedan sin los dos valores. Las sentencias sólo completan los
+   `NULL`, así que se pueden correr cuantas veces haga falta:
+
+   ```sql
+   UPDATE workflow_scope s SET split_token = e.token_id
+   FROM workflow_event e
+   WHERE e.kind = 'split' AND e.case_id = s.case_id
+     AND e.detail->>'scope' = s.id::text
+     AND s.split_token IS NULL AND e.token_id IS NOT NULL;
+
+   UPDATE workflow_scope s SET join_token = e.token_id
+   FROM workflow_event e
+   WHERE e.kind = 'joined' AND e.scope_id = s.id
+     AND s.join_token IS NULL AND e.token_id IS NOT NULL;
+   ```
+
+3. **El `Down` de la `012` borra las columnas y sus valores**, y los binarios actuales
+   fallan al leer scopes hasta que vuelvan. Aplicar la `012` de nuevo reconstruye los
+   valores desde los eventos, que `workflow_event` conserva.
+
+El relleno de `split_token` recorre `workflow_event` sin índice, así que en una tabla
+grande puede tardar. Sólo lee, así que no bloquea a quien agrega eventos.
+
+Un `Repository` propio no cambia de interfaz, pero debe persistir `Scope.SplitToken` y
+`Scope.JoinToken`, y `UpdateScope` debe escribir `JoinToken`. Cómo se usa el linaje está
+en la [guía de `workflow`](workflow.md#linaje-de-una-rama).
 
 ### `action/migrations` (conjunto nuevo, opcional)
 

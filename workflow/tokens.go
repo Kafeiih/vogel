@@ -102,6 +102,15 @@ type Scope struct {
 	// ClosedSeq is the Seq of the event that joined, cancelled or closed the
 	// scope; 0 while it is open.
 	ClosedSeq int64
+	// SplitToken is the token the split consumed to open the scope: a token
+	// of the parent scope, the branch the block grew from. JoinToken is the
+	// token the join emitted into the parent scope, which carries that branch
+	// on after the block. Both are uuid.Nil on the root scope, and JoinToken
+	// is uuid.Nil until the scope joins (and stays so on a cancelled scope).
+	// BranchLineage walks them. Scopes stored before migration 012 get them
+	// from their split and joined events.
+	SplitToken uuid.UUID
+	JoinToken  uuid.UUID
 }
 
 // IsRoot reports whether s is its case's root scope.

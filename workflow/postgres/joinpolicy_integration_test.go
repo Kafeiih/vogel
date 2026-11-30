@@ -74,7 +74,9 @@ func TestMigration011_RoundTrip(t *testing.T) {
 	ctx := context.Background()
 	connStr := startTestPostgres(t)
 	opts := silentOptions()
-	require.NoError(t, migrate.UpTo(ctx, connStr, migrations.FS(), 11, opts))
+	// The engine of this version also needs 012, so the data is written at 012
+	// and 012 is rolled back before 011's Down.
+	require.NoError(t, migrate.UpTo(ctx, connStr, migrations.FS(), 12, opts))
 	pool, err := pgxpool.New(ctx, connStr)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
@@ -104,9 +106,10 @@ func TestMigration011_RoundTrip(t *testing.T) {
 	assert.Empty(t, outcomes["fork"], "a NULL outcome reads as empty")
 	assert.Empty(t, outcomes["maria"], "a NULL outcome reads as empty")
 
-	require.NoError(t, migrate.Down(ctx, connStr, migrations.FS(), opts))
+	require.NoError(t, migrate.Down(ctx, connStr, migrations.FS(), opts)) // 012
+	require.NoError(t, migrate.Down(ctx, connStr, migrations.FS(), opts)) // 011
 	assert.Zero(t, columns(), "Down drops the column")
-	require.NoError(t, migrate.UpTo(ctx, connStr, migrations.FS(), 11, opts))
+	require.NoError(t, migrate.UpTo(ctx, connStr, migrations.FS(), 12, opts))
 	assert.Equal(t, 1, columns())
 
 	// The rollback lost the waiting answer: the round fails closed.
