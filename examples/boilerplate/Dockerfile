@@ -59,7 +59,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 # Runtime stage — API (default)
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS api
 
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata \
     && addgroup -g 1001 appgroup \
     && adduser -u 1001 -G appgroup -s /bin/sh -D appuser
 
@@ -80,7 +81,8 @@ ENTRYPOINT ["./api"]
 # Runtime stage — Worker
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS worker
 
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata \
     && addgroup -g 1001 appgroup \
     && adduser -u 1001 -G appgroup -s /bin/sh -D appuser
 
