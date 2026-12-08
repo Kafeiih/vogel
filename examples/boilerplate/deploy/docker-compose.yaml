@@ -222,7 +222,7 @@ services:
   # vogel:component bpms begin
   # Not *hardened: Chromium needs a writable home. Denying every IP and JavaScript keeps templates from fetching anything (no SSRF).
   gotenberg:
-    image: gotenberg/gotenberg:9.10.3-chromium@sha256:f339353ebf27d49280c3fe009adf5318c2df19d52abd65d42db0380e79259644
+    image: gotenberg/gotenberg:9.12.0-chromium@sha256:ba65b2fee2749b6e55e3bdb60d4ea5f55f970a0182cd06dd37e54527f0550a49
     logging: *logging
     environment:
       CHROMIUM_DENY_PRIVATE_IPS: "true"
