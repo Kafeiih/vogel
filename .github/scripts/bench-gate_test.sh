@@ -70,6 +70,14 @@ check 1 "quoted name with commas is read from the right" "$(section allocs/op '"
 
 check 1 "one regression among many fails" "$(section allocs/op 'A-8,2,0%,2,0%,~,p=1.000 n=6' 'B-8,5,0%,6,0%,+20.00%,p=0.002 n=6')" "B-8"
 
+check 1 "B/op in scientific notation" "$(section B/op 'A-8,1.2e+06,0%,1.5e+06,0%,+25.00%,p=0.002 n=6')"
+
+check 1 "significant row with unequal sample counts" "$(section allocs/op 'A-8,0,∞,3,0%,?,p=0.024 n=3+6')"
+
+check 0 "single samples are never significant" "$(section allocs/op 'A-8,0,∞,3,∞,~,p=1.000 n=1')"
+
+check 1 "name with doubled quotes and a comma" "$(section allocs/op '"""Q,x""-8",1,0%,2,0%,+100.00%,p=0.002 n=6')" 'Q,x'
+
 check 0 "other units are ignored" "$(section MB/s 'A-8,10,0%,5,0%,-50.00%,p=0.002 n=6')
 $same_allocs"
 

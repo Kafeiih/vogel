@@ -318,13 +318,16 @@ jobs:
       # -count 6 es el minimo con el que benchstat declara significativa una
       # diferencia (p<0.05). -benchtime 100ms basta para allocs/op y B/op, que
       # no dependen de cuantas iteraciones corran.
+      #
+      # La base es HEAD^1 del merge commit que hace checkout, no
+      # pull_request.base.sha: si master avanzo despues del ultimo push, ese
+      # sha queda viejo y el lado del PR incluiria cambios de master que el
+      # lado base no tiene.
       - name: Run benchmarks
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           bench() { go test -run '^$' -bench . -benchmem -count 6 -benchtime 100ms ./...; }
-          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git rev-parse HEAD^1)"
           (cd "$RUNNER_TEMP/base" && bench) > "$RUNNER_TEMP/base.txt"
           bench > "$RUNNER_TEMP/head.txt"
 

@@ -53,11 +53,16 @@ comparar en local antes de subir:
 
 ```bash
 go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261208171149-96dec0409c4f
-git stash && go test -run '^$' -bench . -benchmem -count 6 ./<paquete>/ > base.txt
-git stash pop && go test -run '^$' -bench . -benchmem -count 6 ./<paquete>/ > head.txt
-benchstat base.txt head.txt
-benchstat -format csv base.txt head.txt | .github/scripts/bench-gate.sh
+git worktree add --detach ../vogel-base master
+(cd ../vogel-base && go test -run '^$' -bench . -benchmem -count 6 ./<paquete>/) > /tmp/base.txt
+go test -run '^$' -bench . -benchmem -count 6 ./<paquete>/ > /tmp/head.txt
+benchstat /tmp/base.txt /tmp/head.txt
+benchstat -format csv /tmp/base.txt /tmp/head.txt | .github/scripts/bench-gate.sh
+git worktree remove ../vogel-base
 ```
+
+La base corre en otro worktree, como en CI: así sirve igual con el cambio
+commiteado o sin commitear.
 
 Un benchmark nuevo debe llamar a `b.ReportAllocs()` y dar el mismo `allocs/op` en
 cada corrida: un valor que oscila haría fallar el gate sin un cambio real.
