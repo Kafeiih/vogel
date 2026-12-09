@@ -206,13 +206,23 @@ $$;
 -- partition needs ownership of audit_log, which the runtime role does not
 -- have; EXECUTE is therefore not granted to PUBLIC (grant it to the role that
 -- runs the periodic job). The search_path of the migration is frozen into it.
+--
+-- Years already covered are found in the catalog, never by matching an error
+-- message: the message text follows the server's lc_messages, and a localized
+-- "would overlap" made this function fail on non-English servers. Creating a
+-- partition takes ACCESS EXCLUSIVE on audit_log, so lock_timeout bounds how
+-- long audit writes can queue behind it; on timeout (55P03) the caller retries
+-- later. DateStyle and TimeZone are fixed so the legacy bound read back from
+-- pg_get_expr always parses.
 -- +goose StatementBegin
 CREATE FUNCTION vogel_audit_log_ensure_partitions(years_ahead integer) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT
+SET lock_timeout = '5s' SET datestyle = 'ISO, YMD' SET timezone = 'UTC' AS $$
 DECLARE
-    first_year integer := extract(year FROM now() AT TIME ZONE 'UTC');
-    yr         integer;
-    part       text;
+    first_year   integer := extract(year FROM now() AT TIME ZONE 'UTC');
+    yr           integer;
+    part         text;
+    legacy_upper timestamptz;
 BEGIN
     IF years_ahead IS NULL OR years_ahead < 0 OR years_ahead > 10 THEN
         RAISE EXCEPTION 'years_ahead must be between 0 and 10, got %', years_ahead
@@ -222,22 +232,50 @@ BEGIN
     -- Serialize concurrent callers (two workers, or a worker and a deploy).
     PERFORM pg_advisory_xact_lock(hashtext('vogel_audit_log_ensure_partitions'));
 
+    -- Upper bound of audit_log_legacy while it is attached: FOR VALUES FROM
+    -- (MINVALUE) TO ('<cutoff>'). Once retention detaches it, it covers nothing.
+    SELECT (regexp_match(pg_get_expr(c.relpartbound, c.oid), 'TO \(''([^'']+)''\)'))[1]::timestamptz
+      INTO legacy_upper
+      FROM pg_inherits i
+      JOIN pg_class c ON c.oid = i.inhrelid
+     WHERE i.inhparent = 'audit_log'::regclass
+       AND c.relname = 'audit_log_legacy';
+
     FOR yr IN first_year .. first_year + years_ahead LOOP
         part := format('audit_log_y%s', yr);
-        IF to_regclass(part) IS NOT NULL THEN
+
+        -- Skip a year that already has its partition, or that the legacy
+        -- partition still covers (its cutoff is after the year's start).
+        IF EXISTS (
+            SELECT 1
+              FROM pg_inherits i
+              JOIN pg_class c ON c.oid = i.inhrelid
+             WHERE i.inhparent = 'audit_log'::regclass
+               AND c.relname = part
+        ) OR (legacy_upper IS NOT NULL AND make_timestamptz(yr, 1, 1, 0, 0, 0, 'UTC') < legacy_upper) THEN
             CONTINUE;
         END IF;
 
+        EXECUTE format(
+            'CREATE TABLE %I PARTITION OF audit_log FOR VALUES FROM (%L) TO (%L)',
+            part, format('%s-01-01 00:00:00+00', yr), format('%s-01-01 00:00:00+00', yr + 1));
+
+        -- Default privileges of the owner may hand DML on the new table to
+        -- other roles. Rows are reached through audit_log, so nobody but the
+        -- owner needs more than SELECT and INSERT on a partition.
+        EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON %I FROM PUBLIC', part);
+        DECLARE
+            grantee_name text;
         BEGIN
-            EXECUTE format(
-                'CREATE TABLE %I PARTITION OF audit_log FOR VALUES FROM (%L) TO (%L)',
-                part, format('%s-01-01 00:00:00+00', yr), format('%s-01-01 00:00:00+00', yr + 1));
-        EXCEPTION WHEN invalid_object_definition THEN
-            -- The year is covered by audit_log_legacy (or another partition).
-            IF SQLERRM NOT LIKE '%would overlap%' THEN
-                RAISE;
-            END IF;
-            CONTINUE;
+            FOR grantee_name IN
+                SELECT DISTINCT a.grantee::regrole::text
+                  FROM pg_class c, aclexplode(c.relacl) a
+                 WHERE c.oid = part::regclass
+                   AND a.grantee <> 0
+                   AND a.grantee <> c.relowner
+            LOOP
+                EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON %I FROM %s', part, grantee_name);
+            END LOOP;
         END;
 
         EXECUTE format(

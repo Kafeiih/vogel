@@ -429,3 +429,70 @@ func TestPartitioning_003_IsSafeToRerunAfterPartialFailure(t *testing.T) {
 		})
 	}
 }
+
+// ensure_partitions must decide which years are covered from the catalog: the
+// text of an "overlap" error follows the server's lc_messages, and matching on
+// it made the function (and migration 004) fail on a Spanish server.
+func TestPartitioning_EnsurePartitions_DoesNotDependOnErrorMessages(t *testing.T) {
+	repo, pool := newTestRepository(t)
+	ctx := context.Background()
+
+	var def string
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT pg_get_functiondef('vogel_audit_log_ensure_partitions(integer)'::regprocedure)`).Scan(&def))
+	assert.NotContains(t, def, "SQLERRM")
+
+	// The legacy partition covers the current year until its cutoff, so this
+	// call must skip those years without trying (and failing) to create them.
+	require.NoError(t, repo.EnsurePartitions(ctx, 4))
+}
+
+// Creating a partition takes ACCESS EXCLUSIVE on audit_log. With a transaction
+// holding a lock on the table, ensure_partitions must give up after its
+// lock_timeout instead of queueing every audit write behind it indefinitely.
+func TestPartitioning_EnsurePartitions_GivesUpWhenTheTableIsBusy(t *testing.T) {
+	repo, pool := newTestRepository(t)
+	ctx := context.Background()
+
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	_, err = tx.Exec(ctx, `
+		INSERT INTO audit_log (id, resource_type, resource_id, operation_category, actor_id, username)
+		VALUES ($1, 'widget', 'w', 'create', 'u-1', 'alice')`, uuid.New())
+	require.NoError(t, err)
+
+	callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	start := time.Now()
+	err = repo.EnsurePartitions(callCtx, 8) // years beyond the 3 the migration provisioned
+	assert.Equal(t, "55P03", pgErrorCode(t, err), "lock_not_available, not a context deadline")
+	assert.Less(t, time.Since(start), 10*time.Second)
+}
+
+// Default privileges of the owner can grant DML on every new table. A partition
+// created later by ensure_partitions must still be limited to SELECT and INSERT
+// for everyone but the owner.
+func TestPartitioning_EnsurePartitions_NarrowsPrivilegesOnNewPartitions(t *testing.T) {
+	repo, pool := newTestRepository(t)
+	ctx := context.Background()
+
+	for _, stmt := range []string{
+		`CREATE ROLE app_dp`,
+		`ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO app_dp`,
+	} {
+		_, err := pool.Exec(ctx, stmt)
+		require.NoError(t, err)
+	}
+	require.NoError(t, repo.EnsurePartitions(ctx, 6))
+
+	part := fmt.Sprintf("audit_log_y%d", utcYear()+6)
+	for priv, want := range map[string]bool{
+		"SELECT": true, "INSERT": true, "UPDATE": false, "DELETE": false, "TRUNCATE": false,
+	} {
+		var got bool
+		require.NoError(t, pool.QueryRow(ctx,
+			`SELECT has_table_privilege('app_dp', $1, $2)`, part, priv).Scan(&got))
+		assert.Equal(t, want, got, "%s on %s", priv, part)
+	}
+}
