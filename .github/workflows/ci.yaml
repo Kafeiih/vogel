@@ -285,7 +285,7 @@ jobs:
 
 
   # Benchmarks del PR contra su base, en el mismo runner. Solo falla por
-  # memoria: allocs/op (>1%) o B/op (>5%) que suben de forma significativa (ver
+  # memoria: allocs/op (>1% o >200) o B/op (>5%) que suben de forma significativa (ver
   # .github/scripts/bench-gate.sh). sec/op aparece en el resumen del job pero
   # nunca falla: en runners compartidos varia 5-15% entre corridas, y un gate
   # de tiempo daria rojos sin cambio real. Solo en PR, porque necesita base.
@@ -308,7 +308,9 @@ jobs:
           go-version-file: go.mod
 
       - name: Test the gate
-        run: .github/scripts/bench-gate_test.sh
+        run: |
+          .github/scripts/bench-gate_test.sh
+          .github/scripts/bench-compared_test.sh
 
       # Version fija: un benchstat nuevo no debe cambiar el formato que lee el
       # gate sin un cambio en este repo. Se sube a mano.
@@ -328,17 +330,37 @@ jobs:
           set -euo pipefail
           bench() { go test -run '^$' -bench . -benchmem -count 6 -benchtime 100ms ./...; }
           git worktree add --detach "$RUNNER_TEMP/base" "$(git rev-parse HEAD^1)"
-          (cd "$RUNNER_TEMP/base" && bench) > "$RUNNER_TEMP/base.txt"
+          # Un benchmark roto en la base (master ya roto, o que no compila con
+          # el Go del PR) no es culpa del PR: avisa y compara lo que si corrio.
+          # Los benchmarks que faltan en la base quedan de un solo lado y el
+          # gate no los compara. Un fallo del lado del PR si falla el step.
+          if ! (cd "$RUNNER_TEMP/base" && bench) > "$RUNNER_TEMP/base.txt"; then
+            touch "$RUNNER_TEMP/base-failed"
+            grep -E '^(--- FAIL|FAIL)' "$RUNNER_TEMP/base.txt" || true
+          fi
           bench > "$RUNNER_TEMP/head.txt"
 
       - name: Compare
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
+          # Con la base rota, lo que no corrio en la base queda sin comparar y
+          # el gate no lo ve: el job no falla por eso, pero lo dice con numeros
+          # en el resumen y en una anotacion, para que un gate a medias no
+          # pase en silencio.
+          if [ -e base-failed ]; then
+            read -r both total < <("$GITHUB_WORKSPACE/.github/scripts/bench-compared.sh" base.txt head.txt)
+            msg="La base fallo: se compararon $both de $total benchmarks del PR."
+            echo "::warning::$msg"
+          fi
           {
             echo '## Benchmarks: base vs PR'
             echo
-            echo 'Gate: allocs/op (>1%) o B/op (>5%) que suben de forma significativa. sec/op solo informa.'
+            if [ -e base-failed ]; then
+              echo "> **Atencion:** $msg Los demas no pasaron por el gate."
+              echo
+            fi
+            echo 'Gate: allocs/op (>1% o >200) o B/op (>5%) que suben de forma significativa. sec/op solo informa.'
             echo
             echo '```'
             benchstat base.txt head.txt

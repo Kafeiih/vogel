@@ -42,12 +42,17 @@ benchmarks en archivos `*_bench_test.go`, sin Postgres ni red. El job
 los del PR en el mismo runner y los compara con `benchstat`:
 
 - **Falla** si un benchmark que existe en los dos lados sube de forma
-  significativa en `allocs/op` más de un 1%, o en `B/op` más de un 5%. Esos
+  significativa en `allocs/op` más de un 1% o más de 200 allocs, o en `B/op`
+  más de un 5%. Esos
   valores casi no dependen del runner; los márgenes absorben el poco ruido de
   los caminos que pasan por `encoding/json` o `sync.Pool`.
 - **Solo informa** `sec/op`, en el resumen del job. En runners compartidos varía
   entre un 5 y un 15% de una corrida a otra.
 - Un benchmark nuevo o borrado no se compara.
+- Si un benchmark falla en la base, el job avisa y compara solo lo que corrió:
+  el PR no queda en rojo por un master roto. El resumen del job dice cuántos
+  benchmarks del PR quedaron sin comparar; esos no pasaron por el gate. Un
+  fallo del lado del PR sí lo pone en rojo.
 
 Si un cambio necesita asignar más memoria a propósito, explicarlo en el PR. Para
 comparar en local antes de subir:
