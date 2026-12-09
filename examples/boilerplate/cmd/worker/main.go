@@ -30,6 +30,7 @@ import (
 	"github.com/kafeiih/vogel/otel/otelriver"
 
 	// vogel:component tracing end
+	auditpg "github.com/kafeiih/vogel/audit/postgres"
 	"github.com/kafeiih/vogel/logger"
 	"github.com/kafeiih/vogel/postgres"
 	"github.com/kafeiih/vogel/worker"
@@ -156,6 +157,9 @@ func run(migrateFirst bool) error {
 	// vogel:component notification end
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &jobs.ExampleWorker{})
+	// audit_log has no DEFAULT partition: this daily job provisions the next
+	// years so audit.Record never fails for want of one.
+	river.AddWorker(workers, &jobs.EnsureAuditPartitionsWorker{Partitions: auditpg.NewRepository(pool)})
 	// vogel:component notification begin
 	if notifier != nil {
 		river.AddWorker(workers, &jobs.SendEmailWorker{Notifier: notifier})
@@ -216,6 +220,7 @@ func run(migrateFirst bool) error {
 
 	queue, err := worker.NewRiverQueue(pool, workers, cfg.Worker, appLogger.Logger,
 		worker.WithMetrics(prometheus.DefaultRegisterer),
+		worker.WithPeriodicJobs([]*river.PeriodicJob{jobs.EnsureAuditPartitionsPeriodicJob()}),
 		// vogel:component tracing begin
 		worker.WithMiddleware(otelriver.NewMiddleware()),
 		// vogel:component tracing end

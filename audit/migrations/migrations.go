@@ -1,5 +1,5 @@
 // Package migrations embeds the SQL migration(s) that create the audit_log
-// table this library owns and declare it append-only.
+// table this library owns, declare it append-only and partition it by year.
 //
 // 001_create_audit_log.sql creates the table. 002_audit_log_append_only.sql
 // installs triggers that reject UPDATE, DELETE and TRUNCATE on it with
@@ -7,12 +7,23 @@
 // "audit_log is append-only", so a row, once written, cannot be rewritten by
 // application code or an ad-hoc statement. The guarantee has limits: the
 // table owner or a superuser can disable the triggers, and role separation,
-// hash chaining and external shipping are out of scope. Any retention or
-// purge must be an explicit owner-run procedure that disables the triggers,
-// deletes and re-enables them inside one transaction; the recipe is in the
-// header of 002_audit_log_append_only.sql. Integration tests that clean the
-// table between cases must not TRUNCATE or DELETE it: use a fresh database
-// per test or roll back a transaction instead.
+// hash chaining and external shipping are out of scope.
+//
+// 003_audit_log_partition_prepare.sql and 004_audit_log_partition_convert.sql
+// convert audit_log into a table partitioned by year without copying rows: the
+// existing table becomes the oldest partition (audit_log_legacy), the primary
+// key becomes (id, created_at), and yearly partitions audit_log_y<YYYY> are
+// created ahead of time. 003 runs outside a transaction (it builds an index
+// CONCURRENTLY) and is safe to re-run; 004 is one short transaction that fails
+// after 5 seconds if it cannot get its lock. There is no DEFAULT partition, so
+// something must call vogel_audit_log_ensure_partitions periodically (see
+// audit/postgres.Repository.EnsurePartitions), or an INSERT for an
+// unprovisioned year fails. Retention detaches expired partitions
+// (vogel_audit_log_detach_expired, audit/postgres.Repository.DetachExpired,
+// run as the owner) instead of deleting rows with the triggers disabled; the
+// detached tables are archived and dropped by the owner. Integration tests
+// that clean the table between cases must not TRUNCATE or DELETE it: use a
+// fresh database per test or roll back a transaction instead.
 //
 // The schema was found byte-identical across go-bluprint, go-crucible, and
 // go-licencias after six months of independent evolution — same columns,

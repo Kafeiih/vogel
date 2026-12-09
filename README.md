@@ -109,9 +109,9 @@ publicadas después del release.
 | `otel/otelriver` | Middleware de River para `worker.WithMiddleware`: un span al encolar y otro al trabajar, y propaga el `traceparent` en la metadata del job (`vogel_traceparent`), así el job queda en el trace del request que lo encoló. Es, junto a `worker`, el único paquete que depende de River. |
 | `access` | El chequeo de autorización por instancia, para usarse desde la capa de aplicación (los casos de uso hexagonales) después de cargar la entidad: `Guard` (`New(checker, opts...)`, `Guard.Principal`, `Guard.Check`), el resolutor opcional `PrincipalAttributes` (`WithPrincipalAttributes`) para atributos del principal resueltos en otro sistema (p. ej. sus asignaciones vigentes), memoizado por request vía `WithRequestScope`, y los centinelas propios `ErrUnauthenticated`/`ErrForbidden`/`ErrUnavailable`. Depende sólo de `auth` y `authz` — nunca de `httpx`, chi ni `net/http` (`go list -deps ./access` lo verifica, igual que el punto 17 para `audit`). Existe separado de `authz` (que se mantiene sin dependencias) y de `httpx/middleware` (que sólo puede chequear antes de cargar la entidad, con lo poco que trae la URL) precisamente para no forzar una segunda lectura de la misma fila que el handler ya va a cargar. |
 | `pgxtx` | Infraestructura de transacciones de pgx: `PgxTxManager.WithTx`, `DBFromContext`, `TxFromContext`, `RequireTx` (devuelve `ErrNoTx` en vez de caer al pool), la interfaz `DBTX`. Se llama `pgxtx` (y no `repository`) porque contiene infraestructura de transacciones, no repositorios. Vive en la raíz del módulo, como hermano de `postgres`, porque `WithTx` funciona contra cualquier `*pgxpool.Pool` que el consumidor haya construido por su cuenta. |
-| `audit` | El puerto de rastro de auditoría: `Entry`, la interfaz `Auditable` (`AuditRepr`/`AuditSnapshot`), el `Recorder` (`Record`, más `Option`s funcionales: `WithSubject`, `WithChange`, `WithAggregate`, `WithAffectedResources`, `WithError`, ...), y el puerto `Repository` (`Create`/`GetByID`/`List`). Lee al actor desde `auth.FromContext` y los metadatos de la request desde `reqctx` — nunca importa `httpx` ni un router (`go list -deps ./audit` no arrastra `chi` ni `httpx`; ver el punto 17). `Recorder.Record` recibe un `Source` (`SourceHTTP`/`SourceWorker`) como argumento obligatorio, no como una opción con valor por defecto — ver el punto 20. |
-| `audit/postgres` | `Repository` respaldado por PostgreSQL (`NewRepository(pool)`), portado desde go-licencias: una única consulta `List` que usa `count(*) OVER()` para la paginación (un solo round trip, no dos) y un `Filters.ResourceID` tipado como `*uuid.UUID` (no como `string`). |
-| `audit/migrations` | Las migraciones embebidas `001_create_audit_log.sql` (idéntica byte a byte entre go-bluprint, go-crucible y go-licencias) y `002_audit_log_append_only.sql` (deja la tabla append-only; ver «Ejecutar las migraciones…» más abajo) expuestas como un `fs.FS` vía `migrations.FS()`, lista para pasarse a `migrate.Up`. Ver «Ejecutar las migraciones de la librería junto a las de la aplicación» más abajo. |
+| `audit` | El puerto de rastro de auditoría: `Entry`, la interfaz `Auditable` (`AuditRepr`/`AuditSnapshot`), el `Recorder` (`Record`, más `Option`s funcionales: `WithSubject`, `WithChange`, `WithAggregate`, `WithAffectedResources`, `WithError`, ...), y el puerto `Repository` (`Create`/`GetByID`/`List`). La retención es por particiones anuales de `audit_log`, no por `DELETE`: ver `audit/postgres`. Lee al actor desde `auth.FromContext` y los metadatos de la request desde `reqctx` — nunca importa `httpx` ni un router (`go list -deps ./audit` no arrastra `chi` ni `httpx`; ver el punto 17). `Recorder.Record` recibe un `Source` (`SourceHTTP`/`SourceWorker`) como argumento obligatorio, no como una opción con valor por defecto — ver el punto 20. |
+| `audit/postgres` | `Repository` respaldado por PostgreSQL (`NewRepository(pool)`), portado desde go-licencias: una única consulta `List` que usa `count(*) OVER()` para la paginación (un solo round trip, no dos) y un `Filters.ResourceID` tipado como `*uuid.UUID` (no como `string`). Además mantiene las particiones anuales de `audit_log`: `EnsurePartitions(ctx, yearsAhead)` las crea por adelantado (idempotente; hay que llamarla periódicamente, porque no existe partición `DEFAULT` y un `INSERT` sin partición falla y revierte la transacción de negocio) y `DetachExpired(ctx, retention)` separa las que quedaron enteramente fuera de la retención y devuelve sus nombres, sin borrar nada (la retención la ejecuta el dueño de la tabla, nunca el rol de ejecución). |
+| `audit/migrations` | Las migraciones embebidas `001_create_audit_log.sql` (idéntica byte a byte entre go-bluprint, go-crucible y go-licencias) `002_audit_log_append_only.sql` (deja la tabla append-only; ver «Ejecutar las migraciones…» más abajo) y `003`/`004` (convierten `audit_log` en una tabla particionada por año sin copiar filas; ver «`audit_log` está particionada por año» más abajo) expuestas como un `fs.FS` vía `migrations.FS()`, lista para pasarse a `migrate.Up`. Ver «Ejecutar las migraciones de la librería junto a las de la aplicación» más abajo. |
 | `audit/httpx` | La capa de consulta HTTP de `audit`: el DTO `Response` con `ToResponse`/`ToResponseList`, `FiltersFromRequest` (parsea `audit.Filters` desde los query params, `resource_id` incluido, y rechaza con 400 los filtros de texto libre de más de `MaxFilterLength` caracteres), `Messages`/`DefaultMessages`/`WithMessages` para la copia visible al usuario, y un `Handler` con `List` y `GetByID` listo para montar. Las piezas se exportan por separado a propósito: una aplicación que necesita sus propias anotaciones de Swagger escribe su handler reusando el parseo y el mapeo, en lugar de duplicarlos. Vive en un subpaquete y no en `audit` para que `audit` nunca alcance `net/http` — el CI lo verifica. |
 | `request` | Helpers de request HTTP: `JSON` / `JSONWithLimit` / `JSONOptional` (decodificación JSON con `Content-Type` obligatorio — `application/json` o `application/*+json`, desactivable por `Decoder` con `AllowAnyContentType()` —, límite de tamaño, rechazo de campos desconocidos y de datos tras el primer valor, con respuestas mapeadas a 400/413/415) y `Validator` (acumula errores de validación por campo para query params y parámetros de URL de chi: `UUIDParam`, `IntQuery`, `Int64Query`, `BoolQuery`, `TimeQuery`, `DateQuery`, `Enum`, `MaxLen` (largo máximo en caracteres), `PublicIDParam`, ...). Cada rechazo de input queda registrado como evento `WARN` sin el payload (`WithLogger` elige el logger). |
 | `decimalx` | Parser acotado de decimales (`Parse`, `ValidateBounds`) anti-DoS para strings de dinero provenientes de una request: `shopspring/decimal` guarda un decimal como (coeficiente, exponente) de forma perezosa, así que cualquier operación que lo materialice (comparar, serializar, codificarlo para una columna NUMERIC) puede colgar un worker con una carga de pocos bytes si no se acota antes. La regla de dinero, con la escala como parámetro (`ValidateAmount(d, scale)`, `ParseAmount(s, scale)`): rechaza — nunca redondea en silencio — lo que no sobrevive a `d.Round(scale)`. `Bounds`/`NewBounds`/`MaxExponentLimit` permiten cotas propias sin poder desactivar la guarda. `Query(v, r, param)` vive acá (no en `request`, que no debe importar `shopspring/decimal`) y no rechaza negativos. |
@@ -190,11 +190,35 @@ filas y snapshots), así que una fila escrita no puede reescribirse.
 Límites de la garantía: el dueño de la tabla o un superusuario puede ejecutar
 `ALTER TABLE audit_log DISABLE TRIGGER ...` y reescribir la historia; la separación
 de roles, el encadenado por hash y el envío a almacenamiento externo quedan fuera de
-alcance. Toda retención o purga debe ser un procedimiento explícito, ejecutado por el
-dueño, que deshabilite los triggers, borre y los rehabilite dentro de UNA sola
-transacción (la receta está en el encabezado de la migración). Los tests de
-integración que limpiaban `audit_log` con `TRUNCATE` o `DELETE` deben pasar a una base
-nueva por test o a una transacción con rollback.
+alcance. La retención ya no pasa por deshabilitar los triggers y borrar: se separa una
+partición anual (ver la sección siguiente). Los tests de integración que limpiaban
+`audit_log` con `TRUNCATE` o `DELETE` deben pasar a una base nueva por test o a una
+transacción con rollback.
+
+### `audit_log` está particionada por año
+
+`003_audit_log_partition_prepare.sql` y `004_audit_log_partition_convert.sql` convierten
+`audit_log` en una tabla particionada por rango de `created_at` (una partición por año,
+`audit_log_y<AAAA>`) **sin copiar filas**: la tabla existente pasa a llamarse
+`audit_log_legacy` y se engancha como la partición más antigua. La clave primaria pasa a
+ser `(id, created_at)`. Los triggers append-only siguen valiendo para toda partición,
+también las que se creen después.
+
+No existe partición `DEFAULT`, a propósito: una fila para un año sin partición hace
+fallar el `INSERT` en vez de acumularse en silencio. Como `audit.Record` corre dentro
+de la transacción de negocio, ese fallo revierte la escritura de negocio, así que algo
+debe llamar periódicamente a `Repository.EnsurePartitions(ctx, yearsAhead)` (una vez al
+día alcanza; el boilerplate lo hace con un job de River). El rol de ejecución solo
+necesita `EXECUTE` sobre `vogel_audit_log_ensure_partitions(integer)`.
+
+La retención es `Repository.DetachExpired(ctx, retention)` (o
+`SELECT vogel_audit_log_detach_expired(interval '7 years')`), que separa las
+particiones cuyo límite superior ya quedó fuera de la retención y devuelve sus
+nombres. Nunca borra: el dueño de la tabla archiva las tablas separadas (conservan sus
+filas y siguen siendo append-only) y recién entonces las elimina con `DROP TABLE`.
+Hay que ejecutarla como dueño (el rol de ejecución no puede), en un momento tranquilo:
+toma un lock breve sobre `audit_log` por partición y falla a los 5 segundos en lugar de
+encolar escrituras.
 
 ### Un rol para migrar, otro para servir
 
