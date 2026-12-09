@@ -5,14 +5,16 @@
 #
 #   0  no regression
 #   1  at least one benchmark present on both sides allocates more:
-#      - allocs/op: any statistically significant increase;
+#      - allocs/op: a statistically significant increase above 1%;
 #      - B/op: a statistically significant increase above 5%.
 #   2  the input holds no benchstat section (benchstat failed or nothing ran),
 #      so CI fails closed instead of passing an empty comparison.
 #
 # sec/op never fails: shared CI runners are too noisy for it. CI shows it in
-# the job summary instead. allocs/op and B/op are deterministic for a given
-# input, so a change there is a real change.
+# the job summary instead. allocs/op and B/op are nearly deterministic, but
+# paths through encoding/json or sync.Pool jitter a little (CI saw +0.01%
+# allocs/op on unchanged audit code), hence the margins. One more alloc on a
+# count under 100 is still above 1%.
 #
 # benchstat marks an insignificant delta with "~". A significant change from
 # zero has no percentage and shows "?"; the median columns decide then. A
@@ -37,7 +39,11 @@ awk -F, '
     old = $(NF-5) + 0
     new = $(NF-3) + 0
     if (new <= old) next
-    if (unit == "B/op" && old > 0 && (new - old) * 100 / old <= 5) next
+    if (old > 0) {
+      pct = (new - old) * 100 / old
+      if (unit == "allocs/op" && pct <= 1) next
+      if (unit == "B/op" && pct <= 5) next
+    }
     print "regression in " unit ": " $0
     regressions++
   }

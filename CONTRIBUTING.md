@@ -42,8 +42,9 @@ benchmarks en archivos `*_bench_test.go`, sin Postgres ni red. El job
 los del PR en el mismo runner y los compara con `benchstat`:
 
 - **Falla** si un benchmark que existe en los dos lados sube de forma
-  significativa en `allocs/op`, o en `B/op` más de un 5%. Esos valores no
-  dependen del runner: si cambian, cambió el código.
+  significativa en `allocs/op` más de un 1%, o en `B/op` más de un 5%. Esos
+  valores casi no dependen del runner; los márgenes absorben el poco ruido de
+  los caminos que pasan por `encoding/json` o `sync.Pool`.
 - **Solo informa** `sec/op`, en el resumen del job. En runners compartidos varía
   entre un 5 y un 15% de una corrida a otra.
 - Un benchmark nuevo o borrado no se compara.
@@ -65,7 +66,8 @@ La base corre en otro worktree, como en CI: así sirve igual con el cambio
 commiteado o sin commitear.
 
 Un benchmark nuevo debe llamar a `b.ReportAllocs()` y dar el mismo `allocs/op` en
-cada corrida: un valor que oscila haría fallar el gate sin un cambio real.
+cada corrida, o variar menos que esos márgenes: un valor que oscila más haría
+fallar el gate sin un cambio real.
 
 ## Enviar un cambio
 

@@ -285,7 +285,7 @@ jobs:
 
 
   # Benchmarks del PR contra su base, en el mismo runner. Solo falla por
-  # memoria: allocs/op o B/op que suben de forma significativa (ver
+  # memoria: allocs/op (>1%) o B/op (>5%) que suben de forma significativa (ver
   # .github/scripts/bench-gate.sh). sec/op aparece en el resumen del job pero
   # nunca falla: en runners compartidos varia 5-15% entre corridas, y un gate
   # de tiempo daria rojos sin cambio real. Solo en PR, porque necesita base.
@@ -338,7 +338,7 @@ jobs:
           {
             echo '## Benchmarks: base vs PR'
             echo
-            echo 'Gate: allocs/op o B/op (>5%) que suben de forma significativa. sec/op solo informa.'
+            echo 'Gate: allocs/op (>1%) o B/op (>5%) que suben de forma significativa. sec/op solo informa.'
             echo
             echo '```'
             benchstat base.txt head.txt

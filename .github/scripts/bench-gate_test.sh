@@ -54,6 +54,10 @@ $(section allocs/op 'A-8,2,0%,3,0%,+50.00%,p=0.002 n=6')" "allocs/op"
 
 check 1 "allocs/op from zero (benchstat prints ?) fails" "$(section allocs/op 'A-8,0,0%,1,0%,?,p=0.002 n=6')" "A-8"
 
+check 0 "allocs/op jitter at or under 1% passes (seen in CI on the audit benchmark)" "$(section allocs/op 'Record_Redaction/hook_returns_named_map_every_key/depth=128/width=10-4,443934,0%,443969.5,0%,+0.01%,p=0.004 n=6' 'B-8,100,0%,101,0%,+1.00%,p=0.002 n=6')"
+
+check 1 "one more alloc on a small count fails" "$(section allocs/op 'A-8,24,0%,25,0%,+4.17%,p=0.002 n=6')"
+
 check 0 "fewer allocs/op passes" "$(section allocs/op 'A-8,3,0%,2,0%,-33.33%,p=0.002 n=6')"
 
 check 0 "insignificant allocs/op change passes" "$(section allocs/op 'A-8,24,0%,25,4%,~,p=0.180 n=6')"
