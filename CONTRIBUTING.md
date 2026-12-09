@@ -50,8 +50,9 @@ los del PR en el mismo runner y los compara con `benchstat`:
   entre un 5 y un 15% de una corrida a otra.
 - Un benchmark nuevo o borrado no se compara.
 - Si un benchmark falla en la base, el job avisa y compara solo lo que corrió:
-  el PR no queda en rojo por un master roto. Un fallo del lado del PR sí lo
-  pone en rojo.
+  el PR no queda en rojo por un master roto. El resumen del job dice cuántos
+  benchmarks del PR quedaron sin comparar; esos no pasaron por el gate. Un
+  fallo del lado del PR sí lo pone en rojo.
 
 Si un cambio necesita asignar más memoria a propósito, explicarlo en el PR. Para
 comparar en local antes de subir:

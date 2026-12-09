@@ -58,6 +58,10 @@ check 0 "allocs/op jitter at or under 1% passes (seen in CI on the audit benchma
 
 check 1 "over 200 more allocs on a large count fails even under 1%" "$(section allocs/op 'A-8,443934,0%,444500,0%,+0.13%,p=0.002 n=6')" "A-8"
 
+check 0 "exactly 200 more allocs under 1% passes" "$(section allocs/op 'A-8,100000,0%,100200,0%,+0.20%,p=0.002 n=6')"
+
+check 1 "201 more allocs under 1% fails" "$(section allocs/op 'A-8,100000,0%,100201,0%,+0.20%,p=0.002 n=6')"
+
 check 0 "jitter on the largest benchmark stays under the 200 cap" "$(section allocs/op 'A-8,2.57154e+06,0%,2.571607e+06,0%,+0.00%,p=0.002 n=6')"
 
 check 1 "one more alloc on a small count fails" "$(section allocs/op 'A-8,24,0%,25,0%,+4.17%,p=0.002 n=6')"

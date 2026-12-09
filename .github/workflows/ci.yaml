@@ -333,7 +333,7 @@ jobs:
           # Los benchmarks que faltan en la base quedan de un solo lado y el
           # gate no los compara. Un fallo del lado del PR si falla el step.
           if ! (cd "$RUNNER_TEMP/base" && bench) > "$RUNNER_TEMP/base.txt"; then
-            echo "::warning::Benchmarks fallaron en la base; se compara solo lo que corrio."
+            touch "$RUNNER_TEMP/base-failed"
             grep -E '^(--- FAIL|FAIL)' "$RUNNER_TEMP/base.txt" || true
           fi
           bench > "$RUNNER_TEMP/head.txt"
@@ -342,9 +342,24 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
+          # Con la base rota, lo que no corrio en la base queda sin comparar y
+          # el gate no lo ve: el job no falla por eso, pero lo dice con numeros
+          # en el resumen y en una anotacion, para que un gate a medias no
+          # pase en silencio.
+          names() { grep -oE '^Benchmark[^[:space:]]+' "$1" | sort -u; }
+          if [ -e base-failed ]; then
+            total="$(names head.txt | wc -l)"
+            both="$(comm -12 <(names base.txt) <(names head.txt) | wc -l)"
+            msg="La base fallo: se compararon $both de $total benchmarks del PR."
+            echo "::warning::$msg"
+          fi
           {
             echo '## Benchmarks: base vs PR'
             echo
+            if [ -e base-failed ]; then
+              echo "> **Atencion:** $msg Los demas no pasaron por el gate."
+              echo
+            fi
             echo 'Gate: allocs/op (>1% o >200) o B/op (>5%) que suben de forma significativa. sec/op solo informa.'
             echo
             echo '```'
