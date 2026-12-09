@@ -20,9 +20,17 @@
 --   - Role separation (an application role with INSERT/SELECT only), hash
 --     chaining, and shipping rows to external storage are out of scope here.
 --
--- Retention: purging old rows is an explicit, owner-run procedure that must
--- disable the triggers, delete, and re-enable them inside ONE transaction, so
--- the table is never left unguarded:
+-- Retention: from migration 004 on audit_log is partitioned by year, and
+-- retention no longer deletes rows. The owner runs
+-- vogel_audit_log_detach_expired(retention interval) (or
+-- audit/postgres.Repository.DetachExpired), which detaches the partitions that
+-- are entirely older than the retention period and returns their names; the
+-- detached tables keep their rows, so they can be archived and then dropped
+-- without ever disabling the triggers below. See
+-- 004_audit_log_partition_convert.sql. On a database that has only applied
+-- 001 and 002, the old procedure still applies: an owner-run transaction that
+-- disables both triggers, deletes and re-enables them, so the table is never
+-- left unguarded:
 --
 --   BEGIN;
 --   ALTER TABLE audit_log DISABLE TRIGGER vogel_audit_log_no_update_delete;

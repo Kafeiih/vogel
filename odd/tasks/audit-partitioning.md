@@ -1,0 +1,36 @@
+Objective: partition vogel's `audit_log` by year, with retention by detaching a partition instead of a trigger-disabled DELETE, converting existing consumer tables without copying rows.
+Branch: feat/audit-partitioning from master `2747e4b`. Delivery: ask-on-risk. Forecast ~900 authored lines. Test runner: `go test -race ./audit/...`, `go test -tags=integration -race ./audit/... ./migrate/...`, `cd examples/boilerplate && go test ./...` (+ `-tags=integration`), `cmd/create-vogel-app/check-generated.sh`, golangci-lint v2.13.2 `--build-tags=integration`.
+
+## Specs
+
+- **S1 Source.** Comparing reubica-app with vogel showed reubica's audit table is partitioned by year with detach-based retention, which is stronger than vogel's manual purge (`audit/migrations/002`: owner disables the append-only triggers and runs `DELETE ... interval '7 years'`). Oscar: "dale con 1" — upstream the yearly partitioning into vogel `audit`. Consumers (go-crucible, go-licencias) already hold real `audit_log` data in production (L3), so the conversion must not copy rows or block audit writes for longer than a metadata change.
+- **S2 Conversion without copying (path A).** New goose migrations in `audit/migrations`:
+  - **003** (`-- +goose NO TRANSACTION`): build `UNIQUE (id, created_at)` on the existing table with `CREATE UNIQUE INDEX CONCURRENTLY`, and add `CHECK (created_at < <cutoff>) NOT VALID` followed by `VALIDATE CONSTRAINT`. Neither blocks INSERTs. `<cutoff>` is computed at run time: the next 1 January 00:00 UTC, or the one after that when fewer than 7 days remain in the year, so rows written between 003 and 004 never violate it.
+  - **004** (transactional, `SET LOCAL lock_timeout = '5s'` so it fails instead of queueing writes behind it): rename the table to `audit_log_legacy` and its indexes to `idx_audit_log_legacy_*`; create the partitioned parent `audit_log` with the same columns, `PRIMARY KEY (id, created_at)`, `PARTITION BY RANGE (created_at)`, and the original index names; `ATTACH PARTITION audit_log_legacy FOR VALUES FROM (MINVALUE) TO (<cutoff>)` — the validated CHECK and the prebuilt unique index must make the attach metadata-only (no scan, no index build); create the yearly partitions from the cutoff year through 3 years ahead; copy every table privilege the old table had (any grantee, including PUBLIC) onto the new parent, because without INSERT on `audit_log` every audited mutation of the consumer would fail.
+  - Fresh installs run 001-004 the same way (empty legacy partition). One code path.
+  - Down for 004 and 003 restores a plain `audit_log` with every row, including rows that landed in yearly partitions, and the original triggers, indexes and grants.
+- **S3 Append-only stays enforced.** UPDATE/DELETE of any row (legacy or yearly) and TRUNCATE of the parent or of any partition fail with SQLSTATE 23001 and the "audit_log is append-only" message, as today. Row triggers go on the parent (cloned to every partition, including ones created later); the TRUNCATE trigger is added to each partition at creation. No moment inside 004 leaves the table unguarded.
+- **S4 Partition maintenance.** No DEFAULT partition (a row for an unprovisioned year must not pile up silently). Because `audit.Record` runs inside the business transaction, a missing partition would fail business writes, so:
+  - SQL functions `vogel_audit_log_ensure_partitions(years_ahead integer)` (idempotent; creates `audit_log_y<YYYY>` from the current UTC year through `years_ahead`, each with the TRUNCATE trigger) and `vogel_audit_log_detach_expired(retention interval)` (detaches yearly partitions whose upper bound is `<= now() - retention`, and `audit_log_legacy` once its cutoff is; returns the detached names; never drops — the owner archives then drops).
+  - Go: `audit/postgres` exposes `EnsurePartitions(ctx, yearsAhead int) error` and `DetachExpired(ctx, retention time.Duration) ([]string, error)` calling those functions.
+  - Detach runs as the owner (the runtime role cannot); document that, like the current retention procedure.
+- **S5 Boilerplate.** The worker registers a River periodic job that calls `EnsurePartitions` daily (years ahead: 2). `deploy/initdb` grants keep working: `runtime-grants.sql` still narrows `audit_log` to SELECT and INSERT for the runtime role, and the runtime role gets EXECUTE only on what it needs (ensure, not detach). Check `upgrade-ownership.sql` still covers the new objects.
+- **S6 Docs.** `audit/migrations/002` comment and README describe the new retention (detach) instead of the DELETE procedure; CHANGELOG `[Unreleased]` with `Agregado`, `Cambiado` (PK is now `(id, created_at)`; `audit_log` is a partitioned table) and `Migraciones` (003 NO TRANSACTION and what it locks, 004 lock_timeout, how to retry); `docs/MIGRATION_GUIDE.md` section for existing consumers; `docs/STABILITY.md` if it lists audit's schema guarantees.
+
+Assumptions: Postgres 13+ is required (row triggers on partitioned tables); tests run on 17. `GetByID` stays `WHERE id = $1` (one index probe per partition) — acceptable.
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+|----|-------|-------|--------|----------|
+| T1 | S2 S3 S4 (+ S6 for audit package docs) | delegated (context backstop) | done | see L4 |
+| T2 | S5 S6 (boilerplate, CHANGELOG, guides) | inline or delegated after T1 | pending | |
+
+Route evidence: one behavior, T2 depends on T1, so no parallel writers; T1 is delegated because the parent session is past the ~150k context backstop. Risk: item 1 (migration converting existing stored data), item 3 (PK and table kind change consumed by services), item 4 (locks during conversion) — independent verifier after T1.
+
+## Log
+
+- L1 2026-12-09 Oscar: "dale con 1 y dime que diferencia es" — point 1 of the proposed order: "Decidir el particionado: ¿lo subimos a vogel `audit`?"
+- L2 2026-12-09 Explained: one growing table with trigger-disabled DELETE retention vs yearly partitions with detach; PK becomes (id, created_at); no-DEFAULT partition must be paired with automatic provisioning because Record runs in the business transaction. Offered A (attach existing table as legacy partition, no copy) vs B (copy).
+- L3 2026-12-09 Oscar, asked whether consumers hold real audit_log data in production: "Sí, hay datos reales" → path A.
+- L4 2026-12-09 T1 delivered: 003 prepare (NO TRANSACTION, re-runnable), 004 convert, 7 TestPartitioning_* integration tests (RED by removing 003/004: all fail; GREEN restored), `Repository.EnsurePartitions`/`DetachExpired`. PG17 deviations: attach needs the (id, created_at) index to back the PK, so 004 swaps the legacy PK `USING INDEX` (metadata-only, OIDs/relfilenodes unchanged in test); a same-named trigger conflicts on attach, so parent triggers are created and the legacy row trigger dropped in the same tx; DETACH drops cloned triggers, so detach_expired recreates the row trigger on detached tables; cutoff carried via set_config. ensure_partitions is SECURITY DEFINER (needs parent ownership) with frozen search_path, advisory lock, years_ahead 0-10; EXECUTE revoked from PUBLIC (T2 grants it to the runtime role). Parent spot check: `go test -tags=integration -run 'TestPartitioning|AppendOnly' ./audit/postgres/` ok.

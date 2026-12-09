@@ -88,6 +88,62 @@ func (r *Repository) Create(ctx context.Context, db pgxtx.DBTX, entry *audit.Ent
 	return err
 }
 
+// EnsurePartitions creates the yearly audit_log partitions (audit_log_y<YYYY>)
+// from the current UTC year through yearsAhead years from now, skipping the
+// ones that already exist or are covered by audit_log_legacy. It is idempotent
+// and yearsAhead must be between 0 and 10.
+//
+// audit_log has no DEFAULT partition on purpose, so an INSERT for a year
+// without a partition fails, and because Recorder.Record runs inside the
+// caller's business transaction that failure rolls the business write back.
+// Call EnsurePartitions from a periodic job (daily is plenty) with a few years
+// of margin, and once at startup if the job is not guaranteed to have run.
+//
+// The pool's role needs EXECUTE on vogel_audit_log_ensure_partitions, which
+// migration 004 revokes from PUBLIC; the function runs with its owner's
+// privileges, so the runtime role does not need to own audit_log.
+func (r *Repository) EnsurePartitions(ctx context.Context, yearsAhead int) error {
+	ctx, cancel := context.WithTimeout(ctx, queryWriteTimeout)
+	defer cancel()
+
+	if _, err := r.pool.Exec(ctx, `SELECT vogel_audit_log_ensure_partitions($1)`, int64(yearsAhead)); err != nil {
+		return fmt.Errorf("ensure audit_log partitions: %w", err)
+	}
+	return nil
+}
+
+// DetachExpired detaches every partition of audit_log whose rows are all older
+// than retention (its upper bound is at or before now() - retention) and
+// returns their names. It is the retention procedure for the partitioned
+// table: the detached tables keep their rows and are no longer visible through
+// audit_log; archive them, then drop them as the table owner. DetachExpired
+// never drops anything.
+//
+// Detaching needs ownership of audit_log, so run it from an operator job or a
+// maintenance task that connects as the owner, not through the runtime role.
+// It takes a short ACCESS EXCLUSIVE lock on audit_log per partition and fails
+// after 5 seconds rather than queueing writers, so prefer a quiet moment.
+// retention must not be negative.
+func (r *Repository) DetachExpired(ctx context.Context, retention time.Duration) ([]string, error) {
+	if retention < 0 {
+		return nil, fmt.Errorf("detach expired audit_log partitions: negative retention %s", retention)
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryWriteTimeout)
+	defer cancel()
+
+	rows, err := r.pool.Query(ctx,
+		`SELECT vogel_audit_log_detach_expired(make_interval(secs => $1::double precision))`,
+		retention.Seconds())
+	if err != nil {
+		return nil, fmt.Errorf("detach expired audit_log partitions: %w", err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("detach expired audit_log partitions: %w", err)
+	}
+	return names, nil
+}
+
 // GetByID retrieves a single audit entry by its primary key.
 func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*audit.Entry, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryReadTimeout)

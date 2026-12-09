@@ -106,7 +106,9 @@ func TestAuditLog_AppendOnly_UpDownUpRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	opts := appendOnlyMigrateOptions()
 
-	require.NoError(t, migrate.Up(ctx, connStr, migrations.FS(), opts))
+	// Stop at 002: later migrations (003, 004) partition the table and are
+	// covered by the partitioning tests.
+	require.NoError(t, migrate.UpTo(ctx, connStr, migrations.FS(), 2, opts))
 	pool := newAppendOnlyPool(t, connStr)
 	id := insertViaRecorder(t, pool, "w-1")
 
@@ -131,7 +133,7 @@ func TestAuditLog_AppendOnly_UpDownUpRoundTrip(t *testing.T) {
 	_, err = pool.Exec(ctx, `TRUNCATE audit_log`)
 	require.NoError(t, err, "TRUNCATE must work again after Down")
 
-	// Up again re-arms the guard.
+	// Up again re-arms the guard (and applies the partitioning migrations).
 	require.NoError(t, migrate.Up(ctx, connStr, migrations.FS(), opts))
 	id = insertViaRecorder(t, pool, "w-2")
 	_, err = pool.Exec(ctx, `DELETE FROM audit_log WHERE id = $1`, id)
