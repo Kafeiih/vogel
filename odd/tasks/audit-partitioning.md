@@ -1,5 +1,5 @@
 Objective: partition vogel's `audit_log` by year, with retention by detaching a partition instead of a trigger-disabled DELETE, converting existing consumer tables without copying rows.
-Branch: feat/audit-partitioning from master `2747e4b`. Delivery: ask-on-risk. Forecast ~900 authored lines. Test runner: `go test -race ./audit/...`, `go test -tags=integration -race ./audit/... ./migrate/...`, `cd examples/boilerplate && go test ./...` (+ `-tags=integration`), `cmd/create-vogel-app/check-generated.sh`, golangci-lint v2.13.2 `--build-tags=integration`.
+Branch: feat/audit-partitioning from master `2747e4b`. Delivery: ask-on-risk → single-pr (Oscar, 2026-12-09). Forecast ~900 authored lines. Test runner: `go test -race ./audit/...`, `go test -tags=integration -race ./audit/... ./migrate/...`, `cd examples/boilerplate && go test ./...` (+ `-tags=integration`), `cmd/create-vogel-app/check-generated.sh`, golangci-lint v2.13.2 `--build-tags=integration`.
 
 ## Specs
 
