@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.27.0] — 2026-12-09
+
 ### Agregado
 
 - **`audit`: `audit_log` particionada por año, con retención por partición.** Las
