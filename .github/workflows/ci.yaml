@@ -285,7 +285,7 @@ jobs:
 
 
   # Benchmarks del PR contra su base, en el mismo runner. Solo falla por
-  # memoria: allocs/op (>1%) o B/op (>5%) que suben de forma significativa (ver
+  # memoria: allocs/op (>1% o >200) o B/op (>5%) que suben de forma significativa (ver
   # .github/scripts/bench-gate.sh). sec/op aparece en el resumen del job pero
   # nunca falla: en runners compartidos varia 5-15% entre corridas, y un gate
   # de tiempo daria rojos sin cambio real. Solo en PR, porque necesita base.
@@ -328,7 +328,14 @@ jobs:
           set -euo pipefail
           bench() { go test -run '^$' -bench . -benchmem -count 6 -benchtime 100ms ./...; }
           git worktree add --detach "$RUNNER_TEMP/base" "$(git rev-parse HEAD^1)"
-          (cd "$RUNNER_TEMP/base" && bench) > "$RUNNER_TEMP/base.txt"
+          # Un benchmark roto en la base (master ya roto, o que no compila con
+          # el Go del PR) no es culpa del PR: avisa y compara lo que si corrio.
+          # Los benchmarks que faltan en la base quedan de un solo lado y el
+          # gate no los compara. Un fallo del lado del PR si falla el step.
+          if ! (cd "$RUNNER_TEMP/base" && bench) > "$RUNNER_TEMP/base.txt"; then
+            echo "::warning::Benchmarks fallaron en la base; se compara solo lo que corrio."
+            grep -E '^(--- FAIL|FAIL)' "$RUNNER_TEMP/base.txt" || true
+          fi
           bench > "$RUNNER_TEMP/head.txt"
 
       - name: Compare
@@ -338,7 +345,7 @@ jobs:
           {
             echo '## Benchmarks: base vs PR'
             echo
-            echo 'Gate: allocs/op (>1%) o B/op (>5%) que suben de forma significativa. sec/op solo informa.'
+            echo 'Gate: allocs/op (>1% o >200) o B/op (>5%) que suben de forma significativa. sec/op solo informa.'
             echo
             echo '```'
             benchstat base.txt head.txt
