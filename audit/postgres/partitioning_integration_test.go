@@ -496,3 +496,47 @@ func TestPartitioning_EnsurePartitions_NarrowsPrivilegesOnNewPartitions(t *testi
 		assert.Equal(t, want, got, "%s on %s", priv, part)
 	}
 }
+
+// ensure_partitions runs as the owner (SECURITY DEFINER). A caller must not be
+// able to shadow the new partition with a temporary table of the same name and
+// so divert the privilege narrowing and the TRUNCATE trigger away from the real
+// partition: pg_temp has to be searched last, and lookups must target the
+// partition that was actually created.
+func TestPartitioning_EnsurePartitions_CannotBeDivertedByATempTable(t *testing.T) {
+	_, pool := newTestRepository(t)
+	ctx := context.Background()
+
+	year := utcYear() + 7
+	part := fmt.Sprintf("audit_log_y%d", year)
+	for _, stmt := range []string{
+		`CREATE ROLE app_tmp`,
+		`ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO app_tmp`,
+		`GRANT EXECUTE ON FUNCTION vogel_audit_log_ensure_partitions(integer) TO app_tmp`,
+	} {
+		_, err := pool.Exec(ctx, stmt)
+		require.NoError(t, err)
+	}
+
+	conn, err := pool.Acquire(ctx)
+	require.NoError(t, err)
+	defer conn.Release()
+	for _, stmt := range []string{
+		`SET ROLE app_tmp`,
+		fmt.Sprintf(`CREATE TEMP TABLE %s (x int)`, part),
+		`SELECT vogel_audit_log_ensure_partitions(7)`,
+		`RESET ROLE`,
+		fmt.Sprintf(`DROP TABLE pg_temp.%s`, part),
+	} {
+		_, err := conn.Exec(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+
+	real := "public." + part
+	for priv, want := range map[string]bool{"INSERT": true, "UPDATE": false, "DELETE": false, "TRUNCATE": false} {
+		var got bool
+		require.NoError(t, pool.QueryRow(ctx,
+			`SELECT has_table_privilege('app_tmp', $1, $2)`, real, priv).Scan(&got))
+		assert.Equal(t, want, got, "%s on %s", priv, real)
+	}
+	assert.Contains(t, triggerNames(t, pool, real), "vogel_audit_log_no_truncate")
+}

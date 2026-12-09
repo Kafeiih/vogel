@@ -205,7 +205,7 @@ $$;
 -- a partition makes the INSERT fail. SECURITY DEFINER because creating a
 -- partition needs ownership of audit_log, which the runtime role does not
 -- have; EXECUTE is therefore not granted to PUBLIC (grant it to the role that
--- runs the periodic job). The search_path of the migration is frozen into it.
+-- runs the periodic job). Its search_path is pinned with pg_temp last.
 --
 -- Years already covered are found in the catalog, never by matching an error
 -- message: the message text follows the server's lc_messages, and a localized
@@ -216,13 +216,18 @@ $$;
 -- pg_get_expr always parses.
 -- +goose StatementBegin
 CREATE FUNCTION vogel_audit_log_ensure_partitions(years_ahead integer) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT
+LANGUAGE plpgsql SECURITY DEFINER
 SET lock_timeout = '5s' SET datestyle = 'ISO, YMD' SET timezone = 'UTC' AS $$
 DECLARE
     first_year   integer := extract(year FROM now() AT TIME ZONE 'UTC');
     yr           integer;
     part         text;
+    part_oid     oid;
+    qualified    text;
+    parent_oid   oid;
+    parent_nsp   text;
     legacy_upper timestamptz;
+    grantee_name text;
 BEGIN
     IF years_ahead IS NULL OR years_ahead < 0 OR years_ahead > 10 THEN
         RAISE EXCEPTION 'years_ahead must be between 0 and 10, got %', years_ahead
@@ -232,13 +237,21 @@ BEGIN
     -- Serialize concurrent callers (two workers, or a worker and a deploy).
     PERFORM pg_advisory_xact_lock(hashtext('vogel_audit_log_ensure_partitions'));
 
+    -- The search_path is pinned to pg_catalog, <schema>, pg_temp (set below),
+    -- so a caller's temporary table cannot shadow audit_log. Everything after
+    -- this point names objects by schema or by OID, never by bare name.
+    parent_oid := 'audit_log'::regclass;
+    SELECT n.nspname INTO parent_nsp
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.oid = parent_oid;
+
     -- Upper bound of audit_log_legacy while it is attached: FOR VALUES FROM
     -- (MINVALUE) TO ('<cutoff>'). Once retention detaches it, it covers nothing.
     SELECT (regexp_match(pg_get_expr(c.relpartbound, c.oid), 'TO \(''([^'']+)''\)'))[1]::timestamptz
       INTO legacy_upper
       FROM pg_inherits i
       JOIN pg_class c ON c.oid = i.inhrelid
-     WHERE i.inhparent = 'audit_log'::regclass
+     WHERE i.inhparent = parent_oid
        AND c.relname = 'audit_log_legacy';
 
     FOR yr IN first_year .. first_year + years_ahead LOOP
@@ -250,38 +263,55 @@ BEGIN
             SELECT 1
               FROM pg_inherits i
               JOIN pg_class c ON c.oid = i.inhrelid
-             WHERE i.inhparent = 'audit_log'::regclass
+             WHERE i.inhparent = parent_oid
                AND c.relname = part
         ) OR (legacy_upper IS NOT NULL AND make_timestamptz(yr, 1, 1, 0, 0, 0, 'UTC') < legacy_upper) THEN
             CONTINUE;
         END IF;
 
+        qualified := format('%I.%I', parent_nsp, part);
         EXECUTE format(
-            'CREATE TABLE %I PARTITION OF audit_log FOR VALUES FROM (%L) TO (%L)',
-            part, format('%s-01-01 00:00:00+00', yr), format('%s-01-01 00:00:00+00', yr + 1));
+            'CREATE TABLE %s PARTITION OF %I.audit_log FOR VALUES FROM (%L) TO (%L)',
+            qualified, parent_nsp, format('%s-01-01 00:00:00+00', yr), format('%s-01-01 00:00:00+00', yr + 1));
+
+        SELECT c.oid INTO part_oid
+          FROM pg_inherits i
+          JOIN pg_class c ON c.oid = i.inhrelid
+         WHERE i.inhparent = parent_oid
+           AND c.relname = part;
 
         -- Default privileges of the owner may hand DML on the new table to
         -- other roles. Rows are reached through audit_log, so nobody but the
         -- owner needs more than SELECT and INSERT on a partition.
-        EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON %I FROM PUBLIC', part);
-        DECLARE
-            grantee_name text;
-        BEGIN
-            FOR grantee_name IN
-                SELECT DISTINCT a.grantee::regrole::text
-                  FROM pg_class c, aclexplode(c.relacl) a
-                 WHERE c.oid = part::regclass
-                   AND a.grantee <> 0
-                   AND a.grantee <> c.relowner
-            LOOP
-                EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON %I FROM %s', part, grantee_name);
-            END LOOP;
-        END;
+        EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON %s FROM PUBLIC', qualified);
+        FOR grantee_name IN
+            SELECT DISTINCT quote_ident(r.rolname)
+              FROM pg_class c, aclexplode(c.relacl) a, pg_roles r
+             WHERE c.oid = part_oid
+               AND a.grantee <> 0
+               AND a.grantee <> c.relowner
+               AND r.oid = a.grantee
+        LOOP
+            EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON %s FROM %s', qualified, grantee_name);
+        END LOOP;
 
         EXECUTE format(
-            'CREATE TRIGGER vogel_audit_log_no_truncate BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION vogel_audit_log_reject_mutation()',
-            part);
+            'CREATE TRIGGER vogel_audit_log_no_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION %I.vogel_audit_log_reject_mutation()',
+            qualified, parent_nsp);
     END LOOP;
+END;
+$$;
+-- +goose StatementEnd
+
+-- Pin the search_path to the schema the migration runs in, with pg_temp last:
+-- a SECURITY DEFINER function must not resolve names through the caller's
+-- temporary schema (PostgreSQL searches pg_temp first unless it is listed).
+-- +goose StatementBegin
+DO $$
+BEGIN
+    EXECUTE format(
+        'ALTER FUNCTION vogel_audit_log_ensure_partitions(integer) SET search_path = pg_catalog, %I, pg_temp',
+        current_schema());
 END;
 $$;
 -- +goose StatementEnd
