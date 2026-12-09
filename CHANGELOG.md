@@ -9,6 +9,21 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ### Agregado
 
+- **`audit`: `audit_log` particionada por año, con retención por partición.** Las
+  migraciones `003` y `004` convierten la tabla sin copiar filas, y las funciones SQL
+  `vogel_audit_log_ensure_partitions(integer)` y `vogel_audit_log_detach_expired(interval)`
+  mantienen las particiones. `audit/postgres.Repository` expone `EnsurePartitions(ctx,
+  yearsAhead)`, que crea por adelantado las particiones anuales (idempotente), y
+  `DetachExpired(ctx, retention)`, que separa las que ya salieron de la retención y
+  devuelve sus nombres sin borrar nada. Reemplaza al `DELETE` con triggers deshabilitados
+  de `002` en las bases convertidas. Ver `docs/MIGRATION_GUIDE.md`.
+- **Boilerplate: provisión de particiones de `audit_log`.** El worker registra un job
+  periódico de River (`audit_ensure_partitions`, diario y al arrancar) que llama a
+  `EnsurePartitions(ctx, 2)`, y la API lo llama una vez al arrancar (un fallo solo se
+  registra). `deploy/initdb/runtime-grants.sql` da `EXECUTE` sobre la función de creación
+  al rol de ejecución, no sobre la de retención, y limita cada partición a `SELECT` e
+  `INSERT`.
+
 - **Benchmarks y gate de memoria en CI.** Benchmarks sin Postgres ni red para los caminos
   que corren en cada request o paso de un flujo: middlewares y respuestas de `httpx`,
   `request`, `validation`, `logger` y `reqctx`, el motor de `workflow`, el registro de
@@ -16,6 +31,60 @@ Todos los cambios relevantes de `vogel`. El formato sigue
   cada PR contra su base con `benchstat` y falla si `allocs/op` sube más de un 1% o más de 200
   allocs, o `B/op` más de un 5%, de forma significativa. Un benchmark roto en la base solo
   genera un aviso. `sec/op` solo se informa. Ver `CONTRIBUTING.md`.
+
+### Cambiado
+
+- **`audit_log` es ahora una tabla particionada.** Su clave primaria es `(id, created_at)`
+  en lugar de `(id)`, y las filas viven en particiones anuales (`audit_log_y<AAAA>`; las
+  anteriores a la conversión, en `audit_log_legacy`). `GetByID` sigue buscando por `id`
+  (recorre el índice de cada partición). Una aplicación que referencie `audit_log(id)` desde
+  una clave foránea debe cambiarla: ya no hay una restricción única solo sobre `id`.
+- **Nuevo procedimiento de retención.** Se separa la partición vencida con `DetachExpired`
+  (o `vogel_audit_log_detach_expired`), se archiva y se elimina con `DROP TABLE`. Se ejecuta
+  como dueño de la tabla. El `DELETE` con triggers deshabilitados descrito en `002` solo
+  sigue valiendo en una base que no aplicó `003` y `004`.
+- **Requiere PostgreSQL 13 o superior** (triggers por fila sobre tablas particionadas).
+  Verificado en 13 (`003`, `004`, `Down`, creación de particiones y append-only); la suite
+  de la librería corre contra 17.
+- **`EnsurePartitions` puede fallar por `lock_timeout`.** Crear la partición del año nuevo
+  toma un `ACCESS EXCLUSIVE` sobre `audit_log` y falla a los 5 s (SQLSTATE `55P03`) en
+  lugar de esperar. Es reintentable: el job del boilerplate devuelve el error (River lo
+  reintenta) y se repite cada día, con 2 años de margen.
+
+### Migraciones
+
+- **`003_audit_log_partition_prepare.sql`** es `NO TRANSACTION` (goose ejecuta cada
+  sentencia por separado): construye `idx_audit_log_id_created`, un índice único sobre
+  `(id, created_at)`, con `CREATE UNIQUE INDEX CONCURRENTLY`, y agrega y valida
+  `audit_log_created_at_cutoff`, un `CHECK (created_at < <corte>)`. El corte es el
+  próximo 1 de enero UTC (el siguiente si faltan menos de 7 días). Ninguna de las dos
+  operaciones bloquea los `INSERT`: el índice espera a las transacciones antiguas, y
+  los `ALTER TABLE` breves tienen `lock_timeout` de 5 s (mientras esperan su lock, las escrituras pueden pausarse hasta 5 s). En una tabla grande puede tardar
+  (lee la tabla una vez); si falla a mitad queda aplicada parte del trabajo, y se puede
+  volver a correr: reconstruye un índice `INVALID` y reutiliza o reemplaza el `CHECK`.
+- **`004_audit_log_partition_convert.sql`** es transaccional y arranca con
+  `SET LOCAL lock_timeout = '5s'`: si no consigue el lock de `audit_log` en 5 s falla sin
+  haber cambiado nada. Mientras espera ese `ACCESS EXCLUSIVE`, los `INSERT` de auditoría
+  nuevos se encolan detrás: las escrituras pueden pausarse hasta 5 s (con 200 mil filas y
+  carga, la migración tardó 96 ms y no hubo `INSERT` fallidos). Si falla, reintentar con
+  `migrate up` cuando haya menos tráfico. Si alguna clave foránea referencia
+  `audit_log(id)`, `004` falla (y se revierte limpiamente) al reemplazar la clave primaria
+  anterior: hay que eliminar o ajustar esas claves antes. Renombra la tabla a
+  `audit_log_legacy`, crea el padre particionado, engancha la tabla anterior sin escanearla
+  y copia al padre los privilegios que tenía. Solo toca el catálogo, así que el lock dura
+  lo mismo con una tabla de millones de filas.
+- **Hay que correr `003` y `004` juntas** (`migrate up` las aplica en orden, una tras otra).
+  `004` falla con un mensaje claro, sin cambiar nada, si `003` no terminó. El `CHECK` de
+  `003` rechaza filas posteriores al corte, así que no hay que dejar `003` aplicada sin
+  `004` más allá de la fecha de corte: si `004` corre después de esa fecha, todo `INSERT` en
+  `audit_log` falla por el `CHECK audit_log_created_at_cutoff`. Si un despliegue quedó
+  detenido después de `003` durante días, correr `003` de nuevo (`down` y `up`) antes de
+  `004`. Si `004` falla (por ejemplo por el `lock_timeout`), reintentar `migrate up`
+  enseguida.
+- **`Down` de `004`/`003`**: restaura una tabla `audit_log` simple con todas las filas,
+  incluidas las de las particiones anuales, copiándolas a `audit_log_legacy` (es el único
+  paso que mueve filas). Falla si `audit_log_legacy` ya se separó por retención, y las
+  particiones separadas antes no se restauran. Reconstruye la clave primaria `(id)`.
 
 ## [0.26.0] — 2026-11-30
 

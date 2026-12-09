@@ -262,6 +262,19 @@ que no sirve para producción. El compose de despliegue ya sigue el esquema de
 dos fases: un servicio `migrate` de una sola ejecución corre `migrate up` y
 los procesos que sirven arrancan con `server` solo cuando ese servicio
 terminó bien.
+
+`audit_log` es una tabla particionada por año y no tiene partición `DEFAULT`: un
+`INSERT` para un año sin partición falla y revierte la transacción de negocio que
+lo audita. Por eso la API llama a `EnsurePartitions(ctx, 2)` al arrancar (un fallo
+solo se registra como advertencia).
+<!-- vogel:component worker begin -->
+El worker lo repite con el job periódico `audit_ensure_partitions` (diario y al
+arrancar; `internal/application/jobs/ensure_audit_partitions.go`).
+<!-- vogel:component worker end -->
+`deploy/initdb/runtime-grants.sql` le da al rol de ejecución solo `EXECUTE` sobre
+`vogel_audit_log_ensure_partitions`; la retención (`DetachExpired`) la corre el
+dueño de la tabla, no un proceso de la aplicación.
+Ver `docs/MIGRATION_GUIDE.md` de vogel, «`audit_log` pasa a estar particionada por año».
 <!-- vogel:component worker begin -->
 `WORKER_SCHEMA` se define una sola vez en el compose (bloque
 `x-worker-schema`) y llega con el mismo valor a `migrate`, `api` y `worker`:
@@ -388,8 +401,9 @@ dos de arriba:
 
 `./api migrate down` revierte sólo la última migración de este servicio, nunca
 las de audit: `migrate.Down` deshace la última migración del conjunto que
-recibe, y la única migración de audit es la que crea `audit_log`, así que
-incluirla borraría el registro de auditoría en cada `migrate down`.
+recibe, y el conjunto de audit crea y convierte `audit_log` (`003`/`004` la
+particionan por año), así que incluirlo borraría o desharía el registro de
+auditoría en cada `migrate down`.
 
 <!-- vogel:component worker begin -->
 Las migraciones de River no son de goose: `migrate up` las aplica (son

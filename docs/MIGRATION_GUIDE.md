@@ -410,6 +410,79 @@ por no encontrar archivos. No afecta a `go-crucible` (25 migraciones propias)
 ni a `go-licencias` (12), pero sí afectó a `go-bluprint`, que tenía una sola.
 La salida es dejar una migración propia real, no un archivo vacío.
 
+### 10. `audit_log` pasa a estar particionada por año (bases con datos)
+
+Aplica a toda base que ya tenga `audit_log` con filas (go-crucible y go-licencias en
+producción). Las migraciones `003` y `004` de `audit/migrations` convierten la tabla; no
+hace falta escribir ninguna migración propia.
+
+**Qué pasa.** `003` construye en segundo plano un índice único `(id, created_at)` y un
+`CHECK (created_at < <corte>)` validado; ninguno bloquea los `INSERT` de forma sostenida (los `ALTER TABLE` breves esperan su lock hasta 5 s y las escrituras nuevas pueden pausarse ese tiempo). `004` renombra la tabla
+a `audit_log_legacy`, crea `audit_log` como tabla particionada por rango de `created_at`
+(clave primaria `(id, created_at)`), engancha `audit_log_legacy` como la partición más
+antigua (hasta el corte: el próximo 1 de enero UTC, o el siguiente si faltan menos de 7
+días), crea las particiones anuales hasta 3 años adelante y copia los privilegios de la
+tabla anterior al padre. Las filas no se copian ni se mueven, y los triggers
+append-only siguen activos en todo momento.
+
+**Cuánto tarda.** `004` solo toca el catálogo: el lock `ACCESS EXCLUSIVE` sobre
+`audit_log` dura segundos aunque la tabla tenga millones de filas, y tiene un
+`lock_timeout` de 5 s (si no lo consigue, falla sin cambiar nada: reintentar `migrate up`).
+`003` es el paso largo: el índice se construye con `CONCURRENTLY` y el `CHECK` obliga a
+leer la tabla una vez, así que lleva más cuanto más grande sea, pero sin bloquear las
+escrituras. Correr `003` y `004` en el mismo despliegue (`goose up` las aplica seguidas); `003` es `NO
+TRANSACTION`, y si se interrumpe se puede volver a correr. El `CHECK` de `003` rechaza las
+filas posteriores a su corte (el próximo 1 de enero, o el siguiente si faltan menos de 7
+días): si `004` corre después de esa fecha, todo `INSERT` en `audit_log` falla. Si un
+despliegue quedó detenido tras `003` durante días, correr `003` de nuevo (`down` y `up`)
+antes de `004`.
+
+Mientras `004` espera su lock `ACCESS EXCLUSIVE`, los `INSERT` de auditoría nuevos se
+encolan detrás: las escrituras pueden pausarse hasta 5 s (no hay bloqueo prolongado; en
+una prueba con 200 mil filas y carga, `004` tardó 96 ms y no falló ningún `INSERT`).
+Antes de migrar, eliminar o ajustar toda clave foránea que referencie `audit_log(id)`:
+`004` falla (revirtiéndose por completo) al reemplazar la clave primaria anterior.
+
+**Qué cambia para la aplicación.** La clave primaria pasa de `(id)` a `(id, created_at)`:
+una clave foránea hacia `audit_log(id)` deja de ser posible. `GetByID` sigue siendo
+`WHERE id = $1`, con una búsqueda por índice en cada partición. Hay que dar `EXECUTE`
+sobre `vogel_audit_log_ensure_partitions(integer)` al rol de ejecución, que no es
+dueño de nada (`examples/boilerplate/deploy/initdb/runtime-grants.sql` lo hace) y
+programar `EnsurePartitions` (ver abajo). `vogel_audit_log_detach_expired` no se concede
+al rol de ejecución.
+
+**Provisión de particiones.** No hay partición `DEFAULT`: un `INSERT` para un año sin
+partición falla, y como `audit.Record` corre en la transacción de negocio, la revierte.
+Llamar a `auditpg.Repository.EnsurePartitions(ctx, 2)` una vez al día y al arrancar. En
+el boilerplate lo hace un job periódico del worker (`audit_ensure_partitions`) y, además,
+la API al arrancar; una aplicación sin worker necesita al menos la segunda. Crear la
+partición del año nuevo toma un `ACCESS EXCLUSIVE` sobre `audit_log` y falla a los 5 s
+(`55P03`) en lugar de esperar; el job devuelve ese error (River lo reintenta) y se
+repite a diario con 2 años de margen, que es lo que absorbe un fallo así.
+
+**Retención.** Programar, como dueño de la tabla (nunca con el rol de ejecución), por
+ejemplo una vez al mes en un momento tranquilo:
+
+```go
+detached, err := auditRepo.DetachExpired(ctx, 2557*24*time.Hour) // ~7 años; tablas separadas
+```
+
+`time.Duration` no tiene años de calendario: `7*365*24*time.Hour` son 2 días menos que
+`interval '7 years'` (por eso `2557*24*time.Hour`, 7 años con bisiestos, o `interval '7
+years'` directo en SQL). Cualquier valor se aplica sobre el límite superior de cada
+partición, así que lo que se separa nunca es más reciente que la retención.
+
+Cada nombre devuelto (`audit_log_y2019`, o `audit_log_legacy` cuando su corte ya
+venció) es una tabla independiente que conserva sus filas y sigue siendo append-only. Exportarla
+a almacenamiento externo (`pg_dump -t audit_log_y2019` o `COPY`), verificar el archivo
+y recién entonces eliminarla con `DROP TABLE` como dueño. `DetachExpired` nunca borra.
+
+**Marcha atrás.** `migrate down` de `004` y `003` restaura una tabla simple con todas las filas, pero
+copia las de las particiones anuales a la tabla anterior (lento en tablas grandes) y
+falla si `audit_log_legacy` ya se separó por retención. Las
+particiones separadas antes no se restauran. Verificar en staging con una copia de la base. Requiere PostgreSQL 13 o superior
+(verificado en 13).
+
 ## Secciones por paquete
 
 Cada sección: qué se borra, el import nuevo, y el diff de llamada cuando la
@@ -1011,6 +1084,9 @@ go-crucible la asume ya habilitada.
 
 Ver «Ejecutar las migraciones de la librería junto a las de la aplicación»
 en el README de vogel para el patrón completo con `migrate.Options.TableName`.
+
+Desde `003` y `004`, `audit_log` es una tabla particionada por año: ver «10. `audit_log`
+pasa a estar particionada por año» más arriba para una base con datos.
 
 ### `audit/httpx`
 
