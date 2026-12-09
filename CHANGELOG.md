@@ -7,6 +7,15 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+### Agregado
+
+- **Benchmarks y gate de memoria en CI.** Benchmarks sin Postgres ni red para los caminos
+  que corren en cada request o paso de un flujo: middlewares y respuestas de `httpx`,
+  `request`, `validation`, `logger` y `reqctx`, el motor de `workflow`, el registro de
+  `action`, `idempotency` y la autenticación de `auth/zitadel`. El job `Benchmarks` compara
+  cada PR contra su base con `benchstat` y falla si `allocs/op` sube más de un 1%, o `B/op`
+  más de un 5%, de forma significativa. `sec/op` solo se informa. Ver `CONTRIBUTING.md`.
+
 ## [0.26.0] — 2026-11-30
 
 ### Agregado

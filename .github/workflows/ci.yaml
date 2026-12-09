@@ -284,6 +284,68 @@ jobs:
         run: cd examples/boilerplate && govulncheck ./...
 
 
+  # Benchmarks del PR contra su base, en el mismo runner. Solo falla por
+  # memoria: allocs/op (>1%) o B/op (>5%) que suben de forma significativa (ver
+  # .github/scripts/bench-gate.sh). sec/op aparece en el resumen del job pero
+  # nunca falla: en runners compartidos varia 5-15% entre corridas, y un gate
+  # de tiempo daria rojos sin cambio real. Solo en PR, porque necesita base.
+  bench:
+    name: Benchmarks
+    needs: changes
+    if: >-
+      ${{ !cancelled()
+      && github.event_name == 'pull_request'
+      && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test the gate
+        run: .github/scripts/bench-gate_test.sh
+
+      # Version fija: un benchstat nuevo no debe cambiar el formato que lee el
+      # gate sin un cambio en este repo. Se sube a mano.
+      - name: Install benchstat
+        run: go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261208171149-96dec0409c4f
+
+      # -count 6 es el minimo con el que benchstat declara significativa una
+      # diferencia (p<0.05). -benchtime 100ms basta para allocs/op y B/op, que
+      # no dependen de cuantas iteraciones corran.
+      #
+      # La base es HEAD^1 del merge commit que hace checkout, no
+      # pull_request.base.sha: si master avanzo despues del ultimo push, ese
+      # sha queda viejo y el lado del PR incluiria cambios de master que el
+      # lado base no tiene.
+      - name: Run benchmarks
+        run: |
+          set -euo pipefail
+          bench() { go test -run '^$' -bench . -benchmem -count 6 -benchtime 100ms ./...; }
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git rev-parse HEAD^1)"
+          (cd "$RUNNER_TEMP/base" && bench) > "$RUNNER_TEMP/base.txt"
+          bench > "$RUNNER_TEMP/head.txt"
+
+      - name: Compare
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          {
+            echo '## Benchmarks: base vs PR'
+            echo
+            echo 'Gate: allocs/op (>1%) o B/op (>5%) que suben de forma significativa. sec/op solo informa.'
+            echo
+            echo '```'
+            benchstat base.txt head.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          benchstat -format csv base.txt head.txt | "$GITHUB_WORKSPACE/.github/scripts/bench-gate.sh"
+
   # Tests de integracion (testcontainers + postgres): lo mas caro del set.
   # Corren SOLO en un PR con el label 'run-integration', que se agrega al ir
   # a mergear. Asi no se pagan en cada push intermedio.

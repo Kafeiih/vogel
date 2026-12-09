@@ -25,6 +25,7 @@ no abrir un issue: seguir [`SECURITY.md`](SECURITY.md).
 | Boilerplate, que es un módulo aparte | `cd examples/boilerplate && go test ./... -race` |
 | Integración del boilerplate (Docker) | `cd examples/boilerplate && go test -tags=integration ./... -race` |
 | Proyectos que genera `create-vogel-app` | `cmd/create-vogel-app/check-generated.sh` |
+| Benchmarks de un paquete | `go test -run '^$' -bench . -benchmem ./<paquete>/` |
 
 `go test ./...` desde la raíz no alcanza a `examples/boilerplate`: tiene su propio
 `go.mod`, con un `replace` hacia la raíz. El job `Boilerplate example` de
@@ -32,6 +33,41 @@ no abrir un issue: seguir [`SECURITY.md`](SECURITY.md).
 
 Los tests de integración levantan PostgreSQL con testcontainers: no hace falta
 preparar una base de datos.
+
+### Benchmarks
+
+Los caminos que corren en cada request o en cada paso de un flujo tienen
+benchmarks en archivos `*_bench_test.go`, sin Postgres ni red. El job
+`Benchmarks` de [`ci.yaml`](.github/workflows/ci.yaml) corre los de la base y
+los del PR en el mismo runner y los compara con `benchstat`:
+
+- **Falla** si un benchmark que existe en los dos lados sube de forma
+  significativa en `allocs/op` más de un 1%, o en `B/op` más de un 5%. Esos
+  valores casi no dependen del runner; los márgenes absorben el poco ruido de
+  los caminos que pasan por `encoding/json` o `sync.Pool`.
+- **Solo informa** `sec/op`, en el resumen del job. En runners compartidos varía
+  entre un 5 y un 15% de una corrida a otra.
+- Un benchmark nuevo o borrado no se compara.
+
+Si un cambio necesita asignar más memoria a propósito, explicarlo en el PR. Para
+comparar en local antes de subir:
+
+```bash
+go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261208171149-96dec0409c4f
+git worktree add --detach ../vogel-base master
+(cd ../vogel-base && go test -run '^$' -bench . -benchmem -count 6 ./<paquete>/) > /tmp/base.txt
+go test -run '^$' -bench . -benchmem -count 6 ./<paquete>/ > /tmp/head.txt
+benchstat /tmp/base.txt /tmp/head.txt
+benchstat -format csv /tmp/base.txt /tmp/head.txt | .github/scripts/bench-gate.sh
+git worktree remove ../vogel-base
+```
+
+La base corre en otro worktree, como en CI: así sirve igual con el cambio
+commiteado o sin commitear.
+
+Un benchmark nuevo debe llamar a `b.ReportAllocs()` y dar el mismo `allocs/op` en
+cada corrida, o variar menos que esos márgenes: un valor que oscila más haría
+fallar el gate sin un cambio real.
 
 ## Enviar un cambio
 
