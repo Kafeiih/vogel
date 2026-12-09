@@ -308,7 +308,9 @@ jobs:
           go-version-file: go.mod
 
       - name: Test the gate
-        run: .github/scripts/bench-gate_test.sh
+        run: |
+          .github/scripts/bench-gate_test.sh
+          .github/scripts/bench-compared_test.sh
 
       # Version fija: un benchstat nuevo no debe cambiar el formato que lee el
       # gate sin un cambio en este repo. Se sube a mano.
@@ -346,10 +348,8 @@ jobs:
           # el gate no lo ve: el job no falla por eso, pero lo dice con numeros
           # en el resumen y en una anotacion, para que un gate a medias no
           # pase en silencio.
-          names() { grep -oE '^Benchmark[^[:space:]]+' "$1" | sort -u; }
           if [ -e base-failed ]; then
-            total="$(names head.txt | wc -l)"
-            both="$(comm -12 <(names base.txt) <(names head.txt) | wc -l)"
+            read -r both total < <("$GITHUB_WORKSPACE/.github/scripts/bench-compared.sh" base.txt head.txt)
             msg="La base fallo: se compararon $both de $total benchmarks del PR."
             echo "::warning::$msg"
           fi
