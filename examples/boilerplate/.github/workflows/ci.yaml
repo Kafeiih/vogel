@@ -16,18 +16,80 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint:
-    name: Lint
+  # Decides whether a pull request changes anything besides documentation.
+  # The heavy jobs ask it through the condition below, which fails closed:
+  # they run unless this job succeeded AND answered 'false'. If it fails or
+  # is cancelled they all run, instead of being skipped and passing the
+  # required checks without testing anything.
+  #
+  #   if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+  changes:
+    name: Detect code changes
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the classifier
+        run: .github/workflows/code-changed_test.sh
+
+      - name: Detect
+        id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Pushes to main and the weekly run always check everything.
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # --no-renames: with rename detection, moving a .go file into docs/
+          # lists only the new path and the PR would look documentation-only.
+          code="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" | .github/workflows/code-changed.sh)"
+          echo "code=$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # Lint, build and unit tests share one checkout, one Go setup and one build
+  # cache instead of paying for three.
+  fast:
+    name: Lint + Unit + Build
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # setup-go's own cache is keyed on go.sum alone and is never rewritten
+      # once saved, so everything compiled after that first save was rebuilt
+      # on every run. This cache is saved again on each push to main (see the
+      # last step), and a pull request restores main's latest one.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+          cache: false
+
+      - name: Restore Go cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -35,21 +97,9 @@ jobs:
           version: v2.13.2
           args: --build-tags=integration
 
-  test:
-    name: Unit tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-
+      # -race, like the tests below, so the tests reuse what this compiles.
       - name: Build
-        run: go build ./...
+        run: go build -race ./...
 
       # api/openapi.yaml is the source of truth: the committed server code
       # must be exactly what go generate produces from it, and the spec lints.
@@ -62,6 +112,15 @@ jobs:
 
       - name: Test
         run: go test ./... -race -cover
+
+      - name: Save Go cache
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   prometheus-rules:
     name: Prometheus rules
@@ -87,6 +146,8 @@ jobs:
 
   vuln:
     name: govulncheck
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -132,6 +193,8 @@ jobs:
 
   trivy:
     name: Trivy image + config
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

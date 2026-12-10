@@ -515,7 +515,11 @@ clave anterior se expuso, no confíe en esas firmas: vuelva a publicar la
 versión con un tag nuevo, firmado con la clave nueva.
 
 `.github/workflows/ci.yaml` corre lint, tests, `govulncheck`, `gitleaks` y
-Trivy en cada push a `main`, en cada pull request y cada lunes.
+Trivy en cada push a `main`, en cada pull request y cada lunes. Lint, build y tests
+unitarios van en un solo job (`Lint + Unit + Build`) que comparte la cache de
+compilación de Go: cada push a `main` la vuelve a guardar y los pull requests parten
+de la última. Un pull request que solo cambia documentación (archivos `.md`, `docs/`
+o `.atl/`) salta ese job, `govulncheck` y Trivy; si la detección falla, corren todos.
 <!-- vogel:only begin -->
 
 Dentro de `vogel` estos workflows no corren (GitHub solo lee el `.github/` de
