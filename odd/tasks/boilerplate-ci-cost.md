@@ -13,7 +13,7 @@ Branch: ci/boilerplate-faster from master `0b27e96`. Delivery: ask-on-risk. Fore
 ## Tasks
 
 - [x] T1 S1-S4 inline: boilerplate CI changes + change-detection script and its test + docs (S5 dropped, see L3).
-- T2 independent verifier (Risk item 5: CI).
+- [x] T2 independent verifier (Risk item 5: CI): PASS, see L5.
 
 ## Log
 
@@ -21,3 +21,4 @@ Branch: ci/boilerplate-faster from master `0b27e96`. Delivery: ask-on-risk. Fore
 - L2 2026-12-10 Trace (avg of last 12 successful runs): go-safo integration tests in every run 733 s; engorro unit 189 s, Build images 141 s, golangci-lint 126 s, go build 104 s; everything else < 20 s. go-bluprint is a GitHub template frozen on vogel v0.2.0; create-vogel-app is the real cradle.
 - L3 2026-12-10 S5 dropped: the builder stage copies the whole context (`COPY . /src`) and Go embeds non-Go files (migrations, specs), so no path list can safely say an image did not change; most PRs touch Go code anyway, and documentation-only PRs already skip Trivy through S4.
 - L4 2026-12-10 T1 done inline. RED: code-changed_test.sh failed with the script missing; GREEN after adding it. actionlint v1.7.7 clean on the template, on vogel's CI and on two generated apps (full: 10 jobs; --without worker --without cerbos: 9 jobs). check-generated.sh: all combinations OK. Real minute savings are unmeasured until a generated repo runs it.
+- L5 2026-12-10 T2 independent verifier: S1-S4 PASS, no blockers. Probes added as regression tests (deleted Go file, go.sum, OpenAPI spec, SQL migration, docs path with spaces, CRLF). Advisories kept open: *.md and docs/* count as docs unconditionally (same rule as vogel; testdata/*.md or docs/*.go would be misclassified), cache entries grow per main push (bounded by eviction), shellcheck not run locally, savings unmeasured.
