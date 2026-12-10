@@ -97,13 +97,17 @@ jobs:
           version: v2.13.2
           args: --build-tags=integration
 
+      # The steps below run even when lint fails (!cancelled()), so a PR that
+      # fails lint still shows its build and test results; the job still fails.
       # -race, like the tests below, so the tests reuse what this compiles.
       - name: Build
+        if: ${{ !cancelled() }}
         run: go build -race ./...
 
       # api/openapi.yaml is the source of truth: the committed server code
       # must be exactly what go generate produces from it, and the spec lints.
       - name: OpenAPI contract
+        if: ${{ !cancelled() }}
         run: |
           go generate ./...
           git diff --exit-code
@@ -111,6 +115,7 @@ jobs:
           npx --yes @redocly/cli@2.59.0 lint api/openapi.yaml
 
       - name: Test
+        if: ${{ !cancelled() }}
         run: go test ./... -race -cover
 
       - name: Save Go cache
