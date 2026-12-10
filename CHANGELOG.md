@@ -7,6 +7,17 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+### Cambiado
+
+- **Boilerplate: CI más barato sin quitar checks.** Lint, build y tests unitarios pasan
+  a un solo job, `Lint + Unit + Build`, con una cache de Go que se vuelve a guardar en
+  cada push a `main`. La cache de `setup-go` usaba solo `go.sum` como clave y no se
+  reescribía nunca, así que se recompilaba todo en cada run. El build usa `-race`
+  para reutilizar lo que compilan los tests. Los pull requests que solo cambian
+  documentación saltan ese job, `govulncheck` y Trivy (`code-changed.sh`, que falla
+  cerrado). En un servicio ya generado, los checks obligatorios `Lint` y `Unit tests`
+  se reemplazan por `Lint + Unit + Build` y `Detect code changes`.
+
 ## [0.27.0] — 2026-12-09
 
 ### Agregado
