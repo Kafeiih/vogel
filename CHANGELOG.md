@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.28.0] — 2026-12-11
+
 ### Cambiado
 
 - **Boilerplate: CI más barato sin quitar checks.** Lint, build y tests unitarios pasan
