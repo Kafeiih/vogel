@@ -191,6 +191,11 @@ func migrateRiver(ctx context.Context, dbURL string) error {
 }
 
 // vogel:component worker end
+// auditPartitionYearsAhead is how many years past the current one the API
+// provisions at startup; the worker's daily job (jobs.AuditPartitionYearsAhead)
+// uses the same margin.
+const auditPartitionYearsAhead = 2
+
 type migrationSet struct {
 	name string
 	fsys fs.FS
@@ -312,6 +317,16 @@ func runServer(migrateFirst bool) error {
 	appLogger.Info("cerbos checker initialized", "host", cfg.Cerbos.Host)
 
 	auditRepo := auditpg.NewRepository(pool)
+
+	// audit_log has no DEFAULT partition, so a missing year would fail every
+	// audited write. Provision the next years at startup (idempotent); with the
+	// worker, its daily job keeps them provisioned afterwards. A failure here
+	// (for example the grants service has not run yet) must not stop the API.
+	ensureCtx, ensureCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := auditRepo.EnsurePartitions(ensureCtx, auditPartitionYearsAhead); err != nil {
+		appLogger.Warn("could not ensure audit_log partitions; audited writes fail if a year has no partition", "error", err)
+	}
+	ensureCancel()
 
 	auditRecorder := auditpkg.NewRecorder(auditRepo)
 	_ = auditRecorder // Remove once command handlers take it, with audit.SourceHTTP.
