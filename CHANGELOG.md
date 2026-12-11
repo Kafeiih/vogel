@@ -18,6 +18,13 @@ Todos los cambios relevantes de `vogel`. El formato sigue
   cerrado). En un servicio ya generado, los checks obligatorios `Lint` y `Unit tests`
   se reemplazan por `Lint + Unit + Build` y `Detect code changes`.
 
+### Seguridad
+
+- **`golang.org/x/net` a v0.64.0, en el módulo raíz y en `examples/boilerplate`.**
+  Cierra `GO-2026-7051`. Suben también las dependencias del grupo `gomod-root`
+  (AWS SDK, OpenTelemetry 1.48, `zitadel/oidc` 3.53.2, `cerbos-sdk-go` 0.4.6) y
+  `oapi-codegen/runtime` 1.10.0 en el boilerplate. La API no cambia.
+
 ## [0.27.0] — 2026-12-09
 
 ### Agregado
