@@ -34,7 +34,7 @@ services:
   # HTML-to-PDF for the BPMS base's documents (GOTENBERG_URL in .env). Port 3001
   # on loopback, so it never takes the frontend's 3000; Chromium may fetch nothing.
   gotenberg:
-    image: gotenberg/gotenberg:9.10.3-chromium@sha256:f339353ebf27d49280c3fe009adf5318c2df19d52abd65d42db0380e79259644
+    image: gotenberg/gotenberg:9.12.0-chromium@sha256:ba65b2fee2749b6e55e3bdb60d4ea5f55f970a0182cd06dd37e54527f0550a49
     ports:
       - "127.0.0.1:3001:3000"
     environment:
