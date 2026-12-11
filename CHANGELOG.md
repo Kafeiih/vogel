@@ -20,8 +20,9 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ### Seguridad
 
-- **`golang.org/x/net` a v0.64.0, en el módulo raíz y en `examples/boilerplate`.**
-  Cierra `GO-2026-7051`. Suben también las dependencias del grupo `gomod-root`
+- **Toolchain de Go a `go1.26.12` y `golang.org/x/net` a v0.64.0, en el módulo raíz y
+  en `examples/boilerplate`.** Cierra `GO-2026-7039`, `GO-2026-7049`, `GO-2026-7051` y
+  `GO-2026-7052` en `net/http`, de la biblioteca estándar. Suben también las dependencias del grupo `gomod-root`
   (AWS SDK, OpenTelemetry 1.48, `zitadel/oidc` 3.53.2, `cerbos-sdk-go` 0.4.6) y
   `oapi-codegen/runtime` 1.10.0 en el boilerplate. La API no cambia.
 

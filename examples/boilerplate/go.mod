@@ -2,7 +2,7 @@ module github.com/kafeiih/vogel/examples/boilerplate
 
 go 1.26.10
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	cel.dev/cel-go v0.33.4
