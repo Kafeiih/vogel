@@ -12,7 +12,7 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 - **`create-vogel-app --subdir <ruta>` genera el servicio dentro de un monorepo.**
   - **Workflows:** los workflows del boilerplate pasan a `.github/workflows/<último segmento>-*.yaml`, en la raíz del repositorio. Todos sus pasos corren desde la carpeta del servicio.
   - **Release:** el release usa tags `<último segmento>-vX.Y.Z`.
-  - **Detector de cambios:** cuenta solo los archivos del servicio. Un pull request que no lo toca saltea los jobs pesados; si el diff no se puede leer, el job falla y los jobs pesados corren igual.
+  - **Detector de cambios:** cuenta solo los archivos del servicio. Un pull request que no lo toca saltea los jobs pesados. Los cambios en sus workflows o en `dependabot.yml` de la raíz cuentan como código. Si el diff no se puede leer, el job falla y los jobs pesados corren igual.
   - **Dependabot:** `dependabot.yml` pasa a la raíz, con los directorios del servicio.
   - **Archivos existentes:** si en la raíz ya existe alguno de esos archivos, no lo pisa y termina con error.
   - **Git:** el comando no hace `git init`.

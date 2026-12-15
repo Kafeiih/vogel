@@ -188,6 +188,20 @@ func TestSubdirRun(t *testing.T) {
 	}
 }
 
+// TestStandaloneNextStepsKeepTheDirAsGiven pins the summary of a run without
+// --subdir: the cd line repeats the default ./<name> unchanged.
+func TestStandaloneNextStepsKeepTheDirAsGiven(t *testing.T) {
+	root := fakeVogelRoot(t)
+	t.Chdir(t.TempDir())
+	r := runCLI(t, "", false, "billing", "--owner", "acme", "--from", root, "--no-git", "--skip-tidy")
+	if r.code != exitOK {
+		t.Fatalf("exit = %d; stderr:\n%s", r.code, r.stderr)
+	}
+	if !strings.Contains(r.stdout, "  cd ./billing\n") {
+		t.Fatalf("stdout lacks %q:\n%s", "cd ./billing", r.stdout)
+	}
+}
+
 func TestInteractiveRun(t *testing.T) {
 	root := fakeVogelRoot(t)
 	dir := filepath.Join(t.TempDir(), "billing")

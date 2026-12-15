@@ -403,7 +403,11 @@ func printSummary(stdout, stderr io.Writer, cfg *config, m *scaffold.Manifest, r
 	}
 
 	printf(stdout, "\nNext steps:\n")
-	printf(stdout, "  cd %s\n", filepath.ToSlash(filepath.Clean(cfg.dir)))
+	cd := cfg.dir
+	if cfg.subdir != "" {
+		cd = filepath.ToSlash(filepath.Clean(cd))
+	}
+	printf(stdout, "  cd %s\n", cd)
 	printf(stdout, "  cp deploy/env.example deploy/.env   # then fill it in\n")
 	printf(stdout, "  make dev-infra\n")
 	if cfg.subdir == "" {

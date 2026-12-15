@@ -75,6 +75,16 @@ y corren desde `services/api`. Además:
 
 Si en la raíz ya existe alguno de esos archivos, no lo pisa y termina con un error.
 
+Límites conocidos:
+
+- **Un servicio por repositorio.** Los nombres de imagen salen del repositorio
+  (`ghcr.io/<owner>/<repo>[-worker|-cerbos]`) y los nombres de los jobs no llevan
+  el servicio. Si generás dos servicios en el mismo repo, publicarían a las mismas
+  imágenes.
+- **Sin `dependabot.yml` previo.** Si el repositorio ya tiene uno, generá el
+  servicio antes de crearlo. Si no, sumale a mano las entradas `gomod`, `docker` y
+  `docker-compose` con los directorios del servicio.
+
 ## SBOM de cada versión
 
 Cada tag `v*` publica un release con el SBOM (CycloneDX 1.6, JSON) de los dos

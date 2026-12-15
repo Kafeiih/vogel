@@ -109,6 +109,7 @@ func TestGenerateSubdirMovesCIToTheRepositoryRoot(t *testing.T) {
 		"hashFiles('services/api/go.sum')",
 		"          working-directory: services/api\n          args: --build-tags=integration",
 		`changed="$(git diff --no-renames --relative --name-only "$BASE_SHA...$HEAD_SHA")"`,
+		`ci="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" -- ':(top).github/workflows/api-*' ':(top).github/dependabot.yml')"`,
 	} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("api-ci.yaml lacks %q", want)

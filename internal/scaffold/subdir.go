@@ -88,9 +88,14 @@ func subdirWorkflow(name, content, subdir string) (string, error) {
 			// fails still fails the job, and the heavy jobs then run.
 			{
 				from: `          code="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" | .github/workflows/code-changed.sh)"`,
-				to: `          # Only this service's paths, relative to its directory.
+				to: `          # Only this service's paths, relative to its directory. Its own
+          # workflows and dependabot.yml live at the repository root, so a
+          # change to them (an action bump, say) counts as code too.
           changed="$(git diff --no-renames --relative --name-only "$BASE_SHA...$HEAD_SHA")"
-          if [ -z "$changed" ]; then
+          ci="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" -- ':(top).github/workflows/` + base + `-*' ':(top).github/dependabot.yml')"
+          if [ -n "$ci" ]; then
+            code=true
+          elif [ -z "$changed" ]; then
             code=false
           else
             code="$(printf '%s\n' "$changed" | .github/workflows/code-changed.sh)"
