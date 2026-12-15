@@ -28,6 +28,12 @@ type Options struct {
 	Module string // Go module path of the new project
 	Dir    string // target directory; must not exist or be empty
 
+	// Subdir places the service inside a monorepo: Dir must end in it, and
+	// the service's workflows and dependabot.yml move to the .github
+	// directory of the repository root (Dir without Subdir). Git is left to
+	// that repository. Empty generates a standalone repository.
+	Subdir string
+
 	// Version is the vogel release to scaffold from and to require. It is
 	// required unless From is set; with From it only overrides the require.
 	Version string
@@ -118,6 +124,14 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 	if err == nil {
 		err = opts.checkGoMod(ctx, dir)
 	}
+	if err == nil && opts.Subdir != "" {
+		var root string
+		root, err = subdirRoot(dir, opts.Subdir)
+		if err == nil {
+			opts.logf("Moving the CI to %s", filepath.Join(root, ".github"))
+			err = relocateCI(dir, root, opts.Subdir)
+		}
+	}
 	if err != nil {
 		cleanupTarget(dir, created)
 		return nil, err
@@ -148,6 +162,18 @@ func (o *Options) validate() error {
 	}
 	if o.Dir == "" {
 		return usageErrorf("a target directory is required")
+	}
+	if o.Subdir != "" {
+		if err := ValidateSubdir(o.Subdir); err != nil {
+			return &UsageError{Err: err}
+		}
+		abs, err := filepath.Abs(o.Dir)
+		if err != nil {
+			return &UsageError{Err: err}
+		}
+		if _, err := subdirRoot(abs, o.Subdir); err != nil {
+			return err
+		}
 	}
 	if o.From != "" {
 		abs, err := filepath.Abs(o.From)
@@ -432,6 +458,10 @@ func (o *Options) finish(ctx context.Context, dir string, res *Result) error {
 	}
 	if o.NoGit {
 		res.GitNote = "skipped (--no-git)"
+		return nil
+	}
+	if o.Subdir != "" {
+		res.GitNote = "skipped: in monorepo mode the enclosing repository owns git"
 		return nil
 	}
 	return o.initGit(ctx, dir, res)

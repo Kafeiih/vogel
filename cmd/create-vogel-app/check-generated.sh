@@ -28,6 +28,7 @@ combos=(
 	"no-tracing|--without tracing"
 	"bpms|--with bpms"
 	"bpms-lean|--with bpms --without notification --without cerbos --without tracing"
+	"monorepo|--subdir services/api"
 )
 
 for combo in "${combos[@]}"; do
@@ -38,8 +39,20 @@ for combo in "${combos[@]}"; do
 		cat "$WORK/$name.log" >&2
 		exit 1
 	fi
+	# With --subdir the service sits at <name>/<subdir> and its workflows
+	# moved to <name>/.github.
+	dir="$name"
+	if [[ " ${flags[*]:-} " == *" --subdir services/api "* ]]; then
+		dir="$name/services/api"
+		for f in .github/workflows/api-ci.yaml .github/workflows/api-release.yaml .github/dependabot.yml; do
+			if [ ! -f "$WORK/$name/$f" ]; then
+				echo "FAIL: $name: $f was not written at the repository root" >&2
+				exit 1
+			fi
+		done
+	fi
 	(
-		cd "$WORK/$name"
+		cd "$WORK/$dir"
 		go build ./...
 		go vet ./...
 		go vet -tags=integration ./...

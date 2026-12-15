@@ -18,6 +18,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 
@@ -68,6 +70,7 @@ type config struct {
 	owner      string
 	module     string
 	dir        string
+	subdir     string
 	version    string
 	from       string
 	with       listFlag
@@ -113,6 +116,7 @@ func newFlagSet(cfg *config, output io.Writer) *flag.FlagSet {
 	fs.StringVar(&cfg.owner, "owner", "", "GitHub `owner` (user or organization) of the new repository; asked when missing in interactive mode, required otherwise")
 	fs.StringVar(&cfg.module, "module", "", "Go module `path` (default github.com/<lowercase owner>/<name>)")
 	fs.StringVar(&cfg.dir, "dir", "", "target `directory` (default ./<name>); must not exist or be empty")
+	fs.StringVar(&cfg.subdir, "subdir", "", "generate the service at this `path` of a monorepo (like services/api): its workflows and dependabot.yml go to the repository root's .github, its release tags become <last segment>-vX.Y.Z, and git is left to the repository (default --dir ./<name>/<path>)")
 	fs.StringVar(&cfg.version, "version", "", "vogel release `vX.Y.Z` to scaffold from and require (default: the version this command was run at)")
 	fs.StringVar(&cfg.from, "from", "", "copy the boilerplate from this local vogel checkout `dir` (its root); go.mod keeps a replace to it")
 	fs.Var(&cfg.with, "with", "keep `component` (repeatable)")
@@ -217,6 +221,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	if cfg.dir == "" {
 		cfg.dir = "./" + cfg.name
+		if cfg.subdir != "" {
+			cfg.dir += "/" + cfg.subdir
+		}
 	}
 
 	var manifest *scaffold.Manifest
@@ -225,6 +232,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Owner:      cfg.owner,
 		Module:     cfg.module,
 		Dir:        cfg.dir,
+		Subdir:     cfg.subdir,
 		Version:    cfg.version,
 		From:       cfg.from,
 		SkipTidy:   cfg.skipTidy,
@@ -395,11 +403,16 @@ func printSummary(stdout, stderr io.Writer, cfg *config, m *scaffold.Manifest, r
 	}
 
 	printf(stdout, "\nNext steps:\n")
-	printf(stdout, "  cd %s\n", cfg.dir)
+	printf(stdout, "  cd %s\n", filepath.ToSlash(filepath.Clean(cfg.dir)))
 	printf(stdout, "  cp deploy/env.example deploy/.env   # then fill it in\n")
 	printf(stdout, "  make dev-infra\n")
-	printf(stdout, "  gh repo create %s/%s --private --source=. --remote=origin --push\n", cfg.owner, cfg.name)
-	printf(stdout, "\nPushing a vX.Y.Z tag publishes the images through .github/workflows/release.yaml.\n")
+	if cfg.subdir == "" {
+		printf(stdout, "  gh repo create %s/%s --private --source=. --remote=origin --push\n", cfg.owner, cfg.name)
+		printf(stdout, "\nPushing a vX.Y.Z tag publishes the images through .github/workflows/release.yaml.\n")
+		return
+	}
+	prefix := path.Base(cfg.subdir)
+	printf(stdout, "\nPushing an %s-vX.Y.Z tag publishes the images through .github/workflows/%s-release.yaml.\n", prefix, prefix)
 }
 
 func requirementsOf(m *scaffold.Manifest, name string) string {

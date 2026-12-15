@@ -47,6 +47,14 @@ for tag in v1.2 1.2.3 latest vfoo v1.2.3+build v1.2.3.4 ""; do
 	expect_refused "$tag"
 done
 
+# A service generated with create-vogel-app --subdir releases on <dir>-vX.Y.Z
+# tags; its release.yaml sets TAG_PREFIX and the image version drops it.
+TAG_PREFIX=api- expect_ok api-v1.2.3 Kafeiih/My-System "" ghcr.io/kafeiih/my-system ghcr.io/kafeiih/my-system:1.2.3 1.2.3
+for tag in v1.2.3 web-v1.2.3 api-1.2.3 api-v1.2; do
+	TAG_PREFIX=api- expect_refused "$tag"
+done
+expect_refused api-v1.2.3
+
 if ((failed)); then
 	echo "image-ref_test.sh: FAILED" >&2
 	exit 1
