@@ -52,6 +52,39 @@ todo. Desde un checkout local de vogel, `--from <ruta>` usa ese boilerplate en
 lugar de descargar el del tag (el proyecto queda con un `replace` a esa ruta,
 solo para desarrollo). Requiere `v0.10.0` o posterior.
 
+### Dentro de un monorepo
+
+Con `--subdir <ruta>` el servicio se genera como una parte de un repositorio
+más grande, por ejemplo junto a un frontend:
+
+```bash
+go run github.com/kafeiih/vogel/cmd/create-vogel-app@vX.Y.Z mi-sistema \
+  --owner kafeiih --subdir services/api
+```
+
+El servicio queda en `mi-sistema/services/api` (o en `--dir`, que debe terminar
+en esa ruta). GitHub solo lee `.github` en la raíz del repositorio, así que los
+workflows pasan a `mi-sistema/.github/workflows/api-ci.yaml` y `api-release.yaml`,
+y corren desde `services/api`. Además:
+
+- **CI:** el CI saltea los jobs pesados en un pull request que no toca `services/api`.
+- **Release:** se publica con tags `api-vX.Y.Z`, para no chocar con las versiones de otras partes del repo.
+- **Dependabot:** `dependabot.yml` pasa a la raíz, con los directorios del servicio.
+- **Scripts de CI:** se quedan en `services/api/.github/workflows`.
+- **Git:** no hace `git init`. Git queda a cargo del repositorio que contiene el servicio.
+
+Si en la raíz ya existe alguno de esos archivos, no lo pisa y termina con un error.
+
+Límites conocidos:
+
+- **Un servicio por repositorio.** Los nombres de imagen salen del repositorio
+  (`ghcr.io/<owner>/<repo>[-worker|-cerbos]`) y los nombres de los jobs no llevan
+  el servicio. Si generás dos servicios en el mismo repo, publicarían a las mismas
+  imágenes.
+- **Sin `dependabot.yml` previo.** Si el repositorio ya tiene uno, generá el
+  servicio antes de crearlo. Si no, sumale a mano las entradas `gomod`, `docker` y
+  `docker-compose` con los directorios del servicio.
+
 ## SBOM de cada versión
 
 Cada tag `v*` publica un release con el SBOM (CycloneDX 1.6, JSON) de los dos

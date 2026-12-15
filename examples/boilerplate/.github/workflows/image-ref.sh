@@ -6,14 +6,19 @@
 # Usage: image-ref.sh <suffix>   ("" for the api, -worker, -cerbos)
 #
 # Refuses a tag that is not vMAJOR.MINOR.PATCH (with an optional
-# -prerelease), so a stray tag never publishes an image.
+# -prerelease), so a stray tag never publishes an image. TAG_PREFIX (for
+# example "api-", set by a service generated inside a monorepo) must then
+# precede the tag, and is not part of the version.
 set -euo pipefail
 
 suffix="${1-}"
-tag="${GITHUB_REF_NAME:?GITHUB_REF_NAME is not set}"
+ref_name="${GITHUB_REF_NAME:?GITHUB_REF_NAME is not set}"
+prefix="${TAG_PREFIX-}"
+tag="${ref_name#"$prefix"}"
 
-if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-	echo "image-ref.sh: tag '$tag' is not vMAJOR.MINOR.PATCH; refusing to publish" >&2
+if [[ "$tag" == "$ref_name" && -n "$prefix" ]] ||
+	[[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+	echo "image-ref.sh: tag '$ref_name' is not ${prefix}vMAJOR.MINOR.PATCH; refusing to publish" >&2
 	exit 1
 fi
 

@@ -65,7 +65,7 @@ func TestHelp(t *testing.T) {
 		if r.code != exitOK {
 			t.Fatalf("%s exit = %d", arg, r.code)
 		}
-		for _, want := range []string{"Usage: create-vogel-app", "--owner", "--module", "--dir", "--version", "--from", "--with", "--without", "--yes", "--no-git", "--skip-tidy", "--skip-checks", "Exit codes"} {
+		for _, want := range []string{"Usage: create-vogel-app", "--owner", "--module", "--dir", "--version", "--from", "--with", "--without", "--yes", "--no-git", "--skip-tidy", "--skip-checks", "--subdir", "Exit codes"} {
 			if !strings.Contains(r.stdout, want) {
 				t.Fatalf("%s output missing %q:\n%s", arg, want, r.stdout)
 			}
@@ -94,6 +94,8 @@ func TestUsageErrors(t *testing.T) {
 		{"invalid module", append([]string{"--owner", "acme", "--module", "billing", "billing"}, base...), "invalid module path"},
 		{"invalid version", append([]string{"--owner", "acme", "--version", "latest", "billing"}, base...), "invalid version"},
 		{"development build without --version or --from", []string{"--owner", "acme", "billing"}, "--from"},
+		{"subdir escaping the repository", append(base, "--owner", "acme", "--subdir", "../api", "billing"), "subdir"},
+		{"dir not ending in subdir", append(base, "--owner", "acme", "--subdir", "services/api", "billing"), "must end in --subdir"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,6 +147,58 @@ func TestNonInteractiveRun(t *testing.T) {
 	}
 	if !strings.Contains(string(compose), "ghcr.io/acme/billing:latest") {
 		t.Fatalf("image name not lowercased into ghcr.io/acme/billing:\n%s", compose)
+	}
+}
+
+// TestSubdirRun generates the real boilerplate as services/api of a
+// monorepo. Without --dir the service goes to ./<name>/<subdir>.
+func TestSubdirRun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scaffolds the real boilerplate")
+	}
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	r := runCLI(t, "", false, "billing", "--owner", "acme", "--from", repo, "--subdir", "services/api", "--skip-tidy", "--skip-checks")
+	if r.code != exitOK {
+		t.Fatalf("exit = %d; stderr:\n%s", r.code, r.stderr)
+	}
+	for _, want := range []string{
+		"git:     skipped: in monorepo mode the enclosing repository owns git",
+		"cd billing/services/api",
+		"Pushing an api-vX.Y.Z tag publishes the images through .github/workflows/api-release.yaml",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Fatalf("stdout missing %q:\n%s", want, r.stdout)
+		}
+	}
+	if strings.Contains(r.stdout, "gh repo create") {
+		t.Fatalf("stdout offers to create a repository for the service alone:\n%s", r.stdout)
+	}
+	for _, path := range []string{
+		"billing/services/api/go.mod",
+		"billing/.github/workflows/api-ci.yaml",
+		"billing/.github/dependabot.yml",
+	} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+	}
+}
+
+// TestStandaloneNextStepsKeepTheDirAsGiven pins the summary of a run without
+// --subdir: the cd line repeats the default ./<name> unchanged.
+func TestStandaloneNextStepsKeepTheDirAsGiven(t *testing.T) {
+	root := fakeVogelRoot(t)
+	t.Chdir(t.TempDir())
+	r := runCLI(t, "", false, "billing", "--owner", "acme", "--from", root, "--no-git", "--skip-tidy")
+	if r.code != exitOK {
+		t.Fatalf("exit = %d; stderr:\n%s", r.code, r.stderr)
+	}
+	if !strings.Contains(r.stdout, "  cd ./billing\n") {
+		t.Fatalf("stdout lacks %q:\n%s", "cd ./billing", r.stdout)
 	}
 }
 
