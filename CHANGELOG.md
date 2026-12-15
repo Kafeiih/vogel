@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-14
+
 ### Agregado
 
 - **`create-vogel-app --subdir <ruta>` genera el servicio dentro de un monorepo.**
