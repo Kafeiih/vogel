@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17.12-alpine3.24@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    image: postgres:17.12-alpine3.24@sha256:df4939fd88f9ee26401fafed5288c170bd5898da6bf640aa904192aed8f18c1c
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -34,7 +34,7 @@ services:
   # HTML-to-PDF for the BPMS base's documents (GOTENBERG_URL in .env). Port 3001
   # on loopback, so it never takes the frontend's 3000; Chromium may fetch nothing.
   gotenberg:
-    image: gotenberg/gotenberg:9.12.0-chromium@sha256:ba65b2fee2749b6e55e3bdb60d4ea5f55f970a0182cd06dd37e54527f0550a49
+    image: gotenberg/gotenberg:9.13.0-chromium@sha256:d0d377714ee292e87475c7f8d2b441fa12c9b4c58fd6a48fcaa1385e8398e47a
     ports:
       - "127.0.0.1:3001:3000"
     environment:
