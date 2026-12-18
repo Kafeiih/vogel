@@ -11,7 +11,9 @@
 // issued by a plain HTTP handler, a batch job) and leaves wiring it as a
 // workflow effect to a separate package.
 //
-// Electronic signature is out of scope: only the Signer port is declared.
+// Electronic signature is out of scope here: only the Signer port is
+// declared. document/firmagob implements it for FirmaGob, the Chilean State's
+// advanced electronic signature.
 package document
 
 import (
@@ -67,9 +69,9 @@ type Renderer interface {
 }
 
 // Signer applies an electronic signature to PDF bytes and returns the
-// signed PDF. Only the port is declared: signing is out of scope for this
-// package and no implementation is provided. A consumer that needs signed
-// documents supplies its own Signer and applies it around a Renderer.
+// signed PDF. Only the port is declared: this package provides no
+// implementation. A consumer that needs signed documents supplies a Signer
+// (document/firmagob is one, for FirmaGob) and applies it around a Renderer.
 type Signer interface {
 	Sign(ctx context.Context, pdf []byte) ([]byte, error)
 }

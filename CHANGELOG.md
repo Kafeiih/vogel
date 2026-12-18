@@ -7,6 +7,18 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+### Agregado
+
+- **`document/firmagob`: `document.Signer` contra FirmaGob, la firma electrónica avanzada (FEA) del Estado de Chile**, sin SDK, solo PDF (API Firma v2, `POST {base}/firma/v2/files/tickets`).
+  - **Uso:** `Client.SignPDF(ctx, pdf, Request)` firma y devuelve el PDF firmado; `Client.Signer(Request)` ata los datos de una firma (RUN, propósito, OTP, descripción, `Layout`) y devuelve un `document.Signer`. `document.Signer` no cambia. Firma atendida con `Request.OTP`; sin OTP, firma desatendida (no se envía la cabecera `OTP`).
+  - **Token:** JWT HS256 firmado con `Config.Secret` (mínimo 32 bytes) con `run`, `entity`, `purpose` y `expiration` en hora de Santiago (`Config.TokenTTL`, 5 min por defecto, máximo 30). La zona horaria va embebida (`time/tzdata`), así que funciona sin tzdata en el sistema.
+  - **Validaciones antes de enviar:** `RUN` solo dígitos, sin puntos, guion ni dígito verificador; propósito y descripción obligatorios; una solicitud de más de 5 MB (`ErrRequestTooLarge`) no se envía. La respuesta debe traer `status` `OK`, contenido base64 y `checksum_original` igual al SHA-256 enviado; un `otpExpired` verdadero falla con `ErrOTPInvalid`.
+  - **Errores:** `ErrRejected` (400, 404: reintentar no sirve), `ErrOTPInvalid` (412, estado 401 o mensaje de OTP; envuelve `ErrRejected`), `ErrOTPLocked` (429; envuelve `ErrRejected`), `ErrUnavailable` (500, 502, 503, 504, red, timeout), `ErrUnexpectedStatus`, `ErrInvalidResponse` y `ErrResponseTooLarge`. El texto de FirmaGob se conserva acotado; el secreto, el JWT y el OTP nunca aparecen en un error, y `Config`, `Request` y el cliente los ocultan al imprimirse.
+  - **FirmaGob no guarda documentos ni entrega código de verificación:** quien integra conserva el PDF firmado (por ejemplo con `document`) y agrega su propia verificación.
+  - **Pruebas:** un test en vivo contra el ambiente de pruebas (solo firma desatendida) detrás del tag `firmagob_live`, con las credenciales en variables de entorno `FIRMAGOB_*`.
+  - **Estabilidad:** experimental (`docs/STABILITY.md`).
+- **`document`: la documentación del paquete y de `Signer` apunta a `document/firmagob`.** Solo documentación; la interfaz no cambia.
+
 ## [0.30.1] — 2026-12-18
 
 ### Cambiado
