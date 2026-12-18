@@ -66,10 +66,10 @@ func newTestIssuer(t *testing.T) *testIssuer {
 			"id_token_signing_alg_values_supported": []string{"RS256"},
 		})
 	})
-	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/jwks", func(w http.ResponseWriter, r *http.Request) {
 		iss.jwksHits.Add(1)
 		if iss.jwksRedirect.Load() {
-			http.Redirect(w, &http.Request{}, "/jwks-real", http.StatusFound)
+			http.Redirect(w, r, "/jwks-real", http.StatusFound)
 			return
 		}
 		if iss.jwksHuge.Load() {

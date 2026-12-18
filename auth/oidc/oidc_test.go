@@ -221,9 +221,17 @@ func TestAuthenticate_KeyRotation(t *testing.T) {
 	}
 	// ...and it is once the interval has passed.
 	clock.advance(oidc.DefaultJWKSRefreshMinInterval + time.Second)
-	if _, err := a.Authenticate(context.Background(), iss.sign(iss.claims())); err != nil {
-		t.Fatalf("token signed by the rotated key: %v", err)
+	// go-oidc wakes the waiters of a JWKS download before it frees its
+	// in-flight slot, so a call made right after the throttled one can still
+	// join that finished download and get its error. Retry briefly until a
+	// fresh download runs.
+	var err error
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, err = a.Authenticate(context.Background(), iss.sign(iss.claims())); err == nil {
+			return
+		}
 	}
+	t.Fatalf("token signed by the rotated key: %v", err)
 }
 
 func TestAuthenticate_JWKSOutageIsServiceUnavailable(t *testing.T) {
