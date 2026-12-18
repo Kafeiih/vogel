@@ -29,6 +29,9 @@ combos=(
 	"bpms|--with bpms"
 	"bpms-lean|--with bpms --without notification --without cerbos --without tracing"
 	"monorepo|--subdir services/api"
+	"oidc|--auth oidc"
+	"oidc-lean|--auth oidc --without worker --without cerbos --without storage --without tracing"
+	"oidc-bpms|--auth oidc --with bpms"
 )
 
 for combo in "${combos[@]}"; do
@@ -80,8 +83,15 @@ for combo in "${combos[@]}"; do
 		docker compose -f deploy/docker-compose.yaml config -q
 		docker compose -f deploy/docker-compose.yaml --profile bundled-db --profile tools config -q
 		docker compose -f deploy/docker-compose.developer.yaml config -q
-		if grep -rIlE 'vogel:(component [a-z]+|only) (begin|end)' . >/dev/null; then
+		if grep -rIlE 'vogel:(component [a-z]+|only) (begin|end)|vogel:slot' . >/dev/null; then
 			echo "FAIL: $name still has marker lines" >&2
+			exit 1
+		fi
+		# A project wired to the generic OIDC adapter must carry nothing of
+		# Zitadel or of an institution: not in code, env files, docs or, once
+		# tidied, go.mod and go.sum (so no file is excluded).
+		if [[ " ${flags[*]:-} " == *" --auth oidc "* ]] && grep -rIiE 'zitadel|\.gob\b|gob\.cl|institu|slep' . ; then
+			echo "FAIL: $name (--auth oidc) still carries Zitadel or institutional traces in the lines above" >&2
 			exit 1
 		fi
 	)

@@ -12,6 +12,7 @@ var (
 	moduleHostRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*\.[a-z0-9.-]*[a-z0-9]$`)
 	moduleElemRe  = regexp.MustCompile(`^[A-Za-z0-9_~.-]+$`)
 	componentRe   = regexp.MustCompile(`^[a-z]+$`)
+	slotNameRe    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	maxNameLength = 50
 	// maxOwnerLength is GitHub's limit for user and organization names.
 	maxOwnerLength = 39

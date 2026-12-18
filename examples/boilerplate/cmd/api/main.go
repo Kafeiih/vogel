@@ -288,6 +288,7 @@ func runServer(migrateFirst bool) error {
 	}
 	go httpiface.WatchMetricsErrors(metricErrCh, appLogger.Logger)
 
+	// vogel:component zitadel begin
 	zitadelCtx, zitadelCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer zitadelCancel()
 
@@ -303,6 +304,8 @@ func runServer(migrateFirst bool) error {
 		"introspection", cfg.Zitadel.Introspection != nil,
 		"max_token_lifetime", cfg.Zitadel.MaxTokenLifetime,
 		"azp_restricted", len(cfg.Zitadel.AllowedAuthorizedParties) > 0)
+	// vogel:component zitadel end
+	// vogel:slot main-auth-init
 
 	cerbosChecker, err := cerbos.New(cfg.Cerbos)
 	if err != nil {

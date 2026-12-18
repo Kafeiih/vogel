@@ -144,6 +144,7 @@ duraciones mayores que cero; un valor inválido, cero o negativo hace fallar
 el arranque. Las esperas y retenciones se exponen en los histogramas
 `db_pool_acquire_wait_seconds` y `db_pool_conn_hold_seconds`.
 
+<!-- vogel:component zitadel begin -->
 Validación de tokens de Zitadel (todas opcionales; el arranque falla con un
 valor inválido o una combinación incoherente, nombrando la variable):
 
@@ -156,6 +157,8 @@ valor inválido o una combinación incoherente, nombrando la variable):
 | `ZITADEL_INTROSPECTION_KEY_FILE` / `ZITADEL_INTROSPECTION_CLIENT_SECRET` | — | `key.json` de la app API, o su client secret. Definir una sin `ZITADEL_INTROSPECTION=true` es un error. |
 | `ZITADEL_INTROSPECTION_CACHE_TTL` | `30s` | Cuánto se reutiliza un resultado activo; es también lo máximo que un token revocado sigue aceptado. |
 | `ZITADEL_INTROSPECTION_CACHE_MAX_ENTRIES` | `10000` | Resultados en caché. |
+<!-- vogel:component zitadel end -->
+<!-- vogel:slot readme-auth-vars -->
 
 `CERBOS_PLAINTEXT` (opcional, `false` por defecto) desactiva TLS hacia el
 PDP de Cerbos. Sin ella la conexión gRPC usa TLS; el contenedor local de

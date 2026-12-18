@@ -7,6 +7,16 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+### Agregado
+
+- **`auth/oidc`: adaptador de `auth.Authenticator` para cualquier proveedor OpenID Connect estándar** (Google, Auth0, Keycloak, un Zitadel propio...), sin el SDK de Zitadel.
+  - **Verificación local:** descubre el emisor (`Config.Issuer`) y verifica el JWT con las JWKS en caché, que se refrescan ante un `kid` desconocido. Acepta solo `RS256`, `ES256` y `PS256`. Valida firma, `iss`, `aud` (`Config.Audience`, obligatoria), `exp`, `nbf` e `iat`, con un minuto de tolerancia.
+  - **Principal:** `sub` es el `UserID`; `preferred_username` o `email`, el `Username`. Los roles salen del claim de `Config.RolesClaim`, con ruta de puntos (`roles`, `realm_access.roles`); vacío, sin roles.
+  - **Errores:** como `auth/zitadel`, envuelven `auth.ErrUnauthenticated`, o `auth.ErrServiceUnavailable` cuando falla la descarga de claves del emisor. `HTTPTimeout` y `WrapTransport` acotan y permiten trazar cada llamada al emisor.
+  - **Dependencia nueva:** `github.com/coreos/go-oidc/v3`, que ya usa `go-jose/v4`, presente en el módulo.
+  - **Estabilidad:** experimental (`docs/STABILITY.md`).
+- **`create-vogel-app --auth zitadel|oidc` elige el adaptador de autenticación del servicio generado.** Con `oidc` el proyecto usa `auth/oidc` y su configuración pasa a `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_ROLES_CLAIM` y `OIDC_HTTP_TIMEOUT`; el código, los `env.example`, el README y la documentación generados no mencionan a Zitadel. Sin el flag, o con `--auth zitadel`, la salida es idéntica a la de antes. Requiere el boilerplate de esta versión: con `--version` anterior falla con un error de uso.
+
 ## [0.29.0] — 2026-12-14
 
 ### Agregado

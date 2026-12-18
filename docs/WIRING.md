@@ -236,6 +236,35 @@ rechaza cualquier resource con ID vacío antes de evaluar la política):
 func RequirePermission(checker authz.Checker, resourceKind, action string, logger *slog.Logger, opts ...AuthOption) func(http.Handler) http.Handler
 ```
 
+### Otro proveedor: `auth/oidc`
+
+`auth/oidc` implementa el mismo puerto para cualquier proveedor OpenID Connect
+estándar, sin depender del SDK de un proveedor. Descubre el emisor al
+construirse, verifica el JWT localmente y guarda las JWKS en memoria:
+
+```go
+authn, err := oidc.New(ctx, oidc.Config{
+	Issuer:     "https://keycloak.example.com/realms/app", // tal como aparece en `iss`
+	Audience:   "my-api",                                  // obligatoria
+	RolesClaim: "realm_access.roles",                      // vacío: sin roles
+})
+```
+
+- **Qué valida:** firma (solo `RS256`, `ES256` o `PS256`; nunca `none` ni
+  HMAC), `iss`, `aud`, `exp`, `nbf` e `iat`, estos con un minuto de tolerancia
+  al desfase de relojes. Un token sin `sub` se rechaza.
+- **Principal:** `sub` es el `UserID`; `preferred_username` (o `email`, si no
+  hay) el `Username`; `RolesClaim` el origen de los roles. Un claim ausente o de
+  otro tipo da cero roles, no un error.
+- **Caídas:** si refrescar las JWKS falla por red, timeout o un 5xx del emisor,
+  el error envuelve `auth.ErrServiceUnavailable` (503). Los tokens firmados con
+  una clave ya en caché siguen validando mientras el emisor está caído.
+- **Revocación:** no hay introspección; un token emitido vale hasta su `exp`.
+  Con `auth/zitadel` y `Config.Introspection` se puede acotar esa ventana.
+- **Transporte:** `HTTPTimeout` (10 s por defecto) acota cada request al
+  emisor; `WrapTransport` permite trazarlos. `http://` solo se acepta para
+  `localhost`.
+
 ### Revocación de tokens: introspección opcional en `auth/zitadel`
 
 Por defecto `auth/zitadel` verifica el access token localmente (firma con el

@@ -1,7 +1,9 @@
 package config
 
 import (
+	// vogel:component zitadel begin
 	"slices"
+	// vogel:component zitadel end
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +51,7 @@ func TestLoad_DBRequireTLS(t *testing.T) {
 	}
 }
 
+// vogel:component zitadel begin
 func TestLoad_ZitadelDefaults(t *testing.T) {
 	setRequiredEnv(t, "production")
 
@@ -170,6 +173,8 @@ func TestLoad_ZitadelInvalidSettings(t *testing.T) {
 	}
 }
 
+// vogel:component zitadel end
+// vogel:slot config-auth-tests
 func TestMigrateRequiresTLS(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/template"
 )
@@ -24,6 +26,22 @@ type Manifest struct {
 	Components      []Component   `json:"components"`
 	AlwaysRemove    []string      `json:"alwaysRemove"`
 	Replacements    []Replacement `json:"replacements"`
+	// AuthAdapters describes how to turn the default (Zitadel) boilerplate
+	// into another auth adapter, keyed by adapter name; see AuthAdapter.
+	AuthAdapters map[string]AuthAdapter `json:"authAdapters"`
+}
+
+// AuthAdapter rewrites the boilerplate for an auth adapter other than the
+// default. The default adapter, Zitadel, is the boilerplate itself: its
+// `vogel:component zitadel` blocks stay and the adapter's slots are dropped.
+// With another adapter those blocks are deleted, every `vogel:slot` line is
+// replaced by the snippet file named in Slots, and Replacements run after the
+// manifest's own.
+type AuthAdapter struct {
+	// Slots maps a slot name to a snippet file, relative to the boilerplate
+	// root. Snippets are read before .vogel is removed.
+	Slots        map[string]string `json:"slots"`
+	Replacements []Replacement     `json:"replacements"`
 }
 
 // Component is an optional part of the boilerplate.
@@ -108,6 +126,9 @@ func (m *Manifest) validate() error {
 			return fmt.Errorf("alwaysRemove: %w", err)
 		}
 	}
+	if err := m.validateAuthAdapters(); err != nil {
+		return err
+	}
 	for i, r := range m.Replacements {
 		if err := checkRelPath(r.Path); err != nil {
 			return fmt.Errorf("replacements[%d]: %w", i, err)
@@ -118,6 +139,50 @@ func (m *Manifest) validate() error {
 		if _, err := parseReplacementTemplate(r.To); err != nil {
 			return fmt.Errorf("replacements[%d]: %w", i, err)
 		}
+	}
+	return nil
+}
+
+func (m *Manifest) validateAuthAdapters() error {
+	for _, c := range m.Components {
+		if slices.Contains(AuthAdapters, c.Name) {
+			return fmt.Errorf("component name %q is reserved for an auth adapter", c.Name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(m.AuthAdapters)) {
+		a := m.AuthAdapters[name]
+		if !componentRe.MatchString(name) {
+			return fmt.Errorf("invalid auth adapter name %q: want ^[a-z]+$", name)
+		}
+		if name == AuthZitadel {
+			return fmt.Errorf("auth adapter %q: %q is the default adapter and is the boilerplate itself", name, AuthZitadel)
+		}
+		for _, slot := range slices.Sorted(maps.Keys(a.Slots)) {
+			if !slotNameRe.MatchString(slot) {
+				return fmt.Errorf("auth adapter %q: invalid slot name %q: want ^[a-z][a-z0-9-]*$", name, slot)
+			}
+			if err := checkRelPath(a.Slots[slot]); err != nil {
+				return fmt.Errorf("auth adapter %q: slot %q: %w", name, slot, err)
+			}
+		}
+		for i, r := range a.Replacements {
+			if err := r.validate(); err != nil {
+				return fmt.Errorf("auth adapter %q: replacements[%d]: %w", name, i, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (r Replacement) validate() error {
+	if err := checkRelPath(r.Path); err != nil {
+		return err
+	}
+	if r.From == "" {
+		return errors.New("from must not be empty")
+	}
+	if _, err := parseReplacementTemplate(r.To); err != nil {
+		return err
 	}
 	return nil
 }

@@ -7,6 +7,14 @@
     {"name": "cerbos", "prompt": "Keep the bundled Cerbos PDP?", "default": true, "requires": [], "paths": ["cerbos"]},
     {"name": "storage", "prompt": "Keep S3 storage?", "default": false, "requires": [], "paths": []}
   ],
+  "authAdapters": {
+    "oidc": {
+      "slots": {"auth-const": ".vogel/auth/oidc/auth-const.snippet"},
+      "replacements": [
+        {"path": "internal/app/auth.go", "from": "set ZITADEL_CLIENT_ID", "to": "set OIDC_AUDIENCE for {{.Name}}"}
+      ]
+    }
+  },
   "alwaysRemove": [".vogel"],
   "replacements": [
     {"path": "deploy/docker-compose.yaml", "from": "ghcr.io/kafeiih/vogel-boilerplate", "to": "{{.ImageBase}}"},

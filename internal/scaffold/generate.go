@@ -46,6 +46,11 @@ type Options struct {
 	// manifest defaults.
 	Select func(*Manifest) (Selection, error)
 
+	// Auth is the auth adapter the project is wired to: AuthZitadel (the
+	// default, also used when empty) or AuthOIDC. It is not an optional
+	// component: it does not appear in Result.Kept or Result.Removed.
+	Auth string
+
 	SkipTidy   bool // do not run go mod tidy
 	SkipChecks bool // do not run the gofmt check
 	NoGit      bool // do not run git init and the first commit
@@ -143,6 +148,9 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 }
 
 func (o *Options) validate() error {
+	if err := ValidateAuth(o.Auth); err != nil {
+		return &UsageError{Err: err}
+	}
 	if err := ValidateName(o.Name); err != nil {
 		return &UsageError{Err: err}
 	}
@@ -247,15 +255,22 @@ func (o *Options) render(ctx context.Context, dir string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	auth, err := loadAuthAdapter(dir, m, o.Auth)
+	if err != nil {
+		return nil, err
+	}
 	removed, err := removePaths(dir, m, sel)
 	if err != nil {
 		return nil, err
 	}
 	values := Derive(o.Name, o.Owner, o.Module)
-	if err := applyReplacements(dir, m, values, removed); err != nil {
+	if err := applyReplacements(dir, m.Replacements, values, removed); err != nil {
 		return nil, err
 	}
-	if err := rewriteFiles(dir, m, sel, o.Module); err != nil {
+	if err := applyReplacements(dir, auth.replacements, values, removed); err != nil {
+		return nil, err
+	}
+	if err := rewriteFiles(dir, m, auth.markerSelection(sel), auth.slots, o.Module); err != nil {
 		return nil, err
 	}
 
@@ -325,9 +340,9 @@ func underAny(file string, prefixes []string) bool {
 // applyReplacements runs the manifest's literal replacements. An entry whose
 // file was removed with a deselected component is skipped; any other missing
 // file or a missing `from` is template drift and fails.
-func applyReplacements(dir string, m *Manifest, values TemplateValues, removed []string) error {
+func applyReplacements(dir string, replacements []Replacement, values TemplateValues, removed []string) error {
 	data := values.asMap()
-	for _, r := range m.Replacements {
+	for _, r := range replacements {
 		file := filepath.Join(dir, filepath.FromSlash(r.Path))
 		content, err := os.ReadFile(file) //nolint:gosec // r.Path is a validated relative path inside the generated project
 		if errors.Is(err, fs.ErrNotExist) && underAny(r.Path, removed) {
@@ -356,7 +371,7 @@ func applyReplacements(dir string, m *Manifest, values TemplateValues, removed [
 
 // rewriteFiles strips markers from every text file and rewrites the module
 // path in Go, go.mod and Markdown files.
-func rewriteFiles(dir string, m *Manifest, sel Selection, module string) error {
+func rewriteFiles(dir string, m *Manifest, selected map[string]bool, slots map[string]string, module string) error {
 	oldModule, newModule := []byte(m.ModulePath), []byte(module)
 	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -377,7 +392,7 @@ func rewriteFiles(dir string, m *Manifest, sel Selection, module string) error {
 		if isBinary(content) {
 			return nil
 		}
-		out, err := StripMarkers(content, sel.Selected)
+		out, err := StripMarkersWith(content, selected, slots)
 		if err != nil {
 			var me *MarkerError
 			if errors.As(err, &me) {

@@ -275,6 +275,7 @@ func parseBool(errs *config.Errors, key string, def bool) bool {
 	return v
 }
 
+// vogel:component zitadel begin
 const defaultMaxTokenLifetime = 12 * time.Hour
 
 func parseZitadelConfig(errs *config.Errors) zitadel.Config {
@@ -323,6 +324,8 @@ func parseZitadelConfig(errs *config.Errors) zitadel.Config {
 	return cfg
 }
 
+// vogel:component zitadel end
+// vogel:slot config-auth-func
 // vogel:component worker begin
 func WorkerSchema() string {
 	return config.String("WORKER_SCHEMA", "river")

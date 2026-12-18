@@ -556,6 +556,7 @@ docker logs api 2>&1 | head -20
 
 ---
 
+<!-- vogel:component zitadel begin -->
 ## 7. Certificado TLS / Zitadel JWKS
 
 **Sintoma:** Todas las requests autenticadas fallan con 401.
@@ -583,6 +584,8 @@ curl -s https://<host>/.well-known/openid-configuration
 
 1. Renovar el certificado en el servidor de Zitadel
 2. Reiniciar la app para refrescar la cache de JWKS
+<!-- vogel:component zitadel end -->
+<!-- vogel:slot runbook-section7 -->
 
 ---
 
@@ -684,7 +687,9 @@ exposicion y, como minimo, una vez al año.
 | `APP_MIGRATOR_PASSWORD` | Igual que la anterior; el valor nuevo lo usan `migrate` y `grants` en el proximo despliegue | `docker compose -f deploy/docker-compose.yaml run --rm migrate migrate status` |
 | Usuario master de RDS | Rotarlo en la consola de RDS (o Secrets Manager); no vive en `deploy/.env` | `db-roles` con la clave nueva |
 | `POSTGRES_PASSWORD` (superusuario del Postgres empaquetado) | `docker compose -f deploy/docker-compose.yaml exec postgres psql -U postgres -c "\password postgres"` y actualizar `deploy/.env` | `psql` con la contraseña nueva |
+<!-- vogel:component zitadel begin -->
 | Zitadel (clave o secreto de la aplicacion API, si se usa introspeccion) | Crear una clave nueva en la consola de Zitadel (aplicacion API → Keys), desplegarla, reiniciar `api` (y `worker`, si existe) y recien entonces borrar la vieja. `ZITADEL_CLIENT_ID` no es secreto | Las requests autenticadas responden 200; el log no muestra `initializing zitadel` |
+<!-- vogel:component zitadel end -->
 | Cerbos (certificado TLS del PDP) | Renovar el certificado en el PDP; si es de una CA propia, desplegar primero la CA nueva en los clientes | Las rutas con `RequirePermission` responden 200 o 403, no 503 |
 
 <!-- vogel:component storage begin -->
@@ -754,6 +759,7 @@ antes (`up -d postgres`), porque fijaria otra vez las contraseñas viejas.
 
 ## 11. Revocacion de tokens y sesiones
 
+<!-- vogel:component zitadel begin -->
 El boilerplate valida los tokens **localmente** (JWT firmado, el modo por
 defecto de `vogel/auth/zitadel`): no consulta a Zitadel en cada request, asi
 que **un token ya emitido sigue siendo aceptado hasta su `exp`** aunque la
@@ -782,6 +788,8 @@ sesion se cierre en Zitadel.
 `zitadel.Config` que arma `internal/infrastructure/config`. Con
 introspeccion hace falta rate limiting delante: cada token desconocido
 cuesta una llamada a Zitadel.
+<!-- vogel:component zitadel end -->
+<!-- vogel:slot runbook-section11 -->
 
 ---
 

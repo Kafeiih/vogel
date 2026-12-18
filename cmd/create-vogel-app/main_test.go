@@ -65,7 +65,7 @@ func TestHelp(t *testing.T) {
 		if r.code != exitOK {
 			t.Fatalf("%s exit = %d", arg, r.code)
 		}
-		for _, want := range []string{"Usage: create-vogel-app", "--owner", "--module", "--dir", "--version", "--from", "--with", "--without", "--yes", "--no-git", "--skip-tidy", "--skip-checks", "--subdir", "Exit codes"} {
+		for _, want := range []string{"Usage: create-vogel-app", "--owner", "--module", "--dir", "--version", "--from", "--with", "--without", "--yes", "--no-git", "--skip-tidy", "--skip-checks", "--subdir", "--auth", "Exit codes"} {
 			if !strings.Contains(r.stdout, want) {
 				t.Fatalf("%s output missing %q:\n%s", arg, want, r.stdout)
 			}
@@ -95,6 +95,7 @@ func TestUsageErrors(t *testing.T) {
 		{"invalid version", append([]string{"--owner", "acme", "--version", "latest", "billing"}, base...), "invalid version"},
 		{"development build without --version or --from", []string{"--owner", "acme", "billing"}, "--from"},
 		{"subdir escaping the repository", append(base, "--owner", "acme", "--subdir", "../api", "billing"), "subdir"},
+		{"unknown auth adapter", append([]string{"--owner", "acme", "--auth", "saml", "billing"}, base...), `--auth: unknown auth adapter "saml" (known: oidc, zitadel)`},
 		{"dir not ending in subdir", append(base, "--owner", "acme", "--subdir", "services/api", "billing"), "must end in --subdir"},
 	}
 	for _, tt := range tests {
@@ -371,4 +372,51 @@ func TestInterruptedNamesLeftoverProject(t *testing.T) {
 	if strings.Contains(errOut.String(), "partial project") {
 		t.Fatalf("message mentions a leftover project that does not exist:\n%s", errOut.String())
 	}
+}
+
+func TestAuthFlag(t *testing.T) {
+	root := fakeVogelRoot(t)
+	run := func(t *testing.T, extra ...string) (result, string) {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "billing")
+		args := append([]string{"billing", "--owner", "acme", "--from", root, "--dir", dir, "--no-git", "--skip-tidy"}, extra...)
+		r := runCLI(t, "", false, args...)
+		if r.code != exitOK {
+			t.Fatalf("exit = %d; stderr:\n%s", r.code, r.stderr)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "internal", "app", "auth.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, string(got)
+	}
+
+	t.Run("default is zitadel and the summary does not mention auth", func(t *testing.T) {
+		r, auth := run(t)
+		if !strings.Contains(auth, "ZITADEL_ISSUER") || strings.Contains(auth, "OIDC") {
+			t.Fatalf("auth.go is not the zitadel variant:\n%s", auth)
+		}
+		if strings.Contains(r.stdout, "auth:") {
+			t.Fatalf("the default summary changed:\n%s", r.stdout)
+		}
+	})
+	t.Run("explicit zitadel equals the default", func(t *testing.T) {
+		_, def := run(t)
+		r, explicit := run(t, "--auth", "zitadel")
+		if explicit != def || strings.Contains(r.stdout, "auth:") {
+			t.Fatalf("--auth zitadel differs from the default:\n%s", explicit)
+		}
+	})
+	t.Run("oidc swaps the adapter and is reported", func(t *testing.T) {
+		r, auth := run(t, "--auth", "oidc")
+		if !strings.Contains(auth, "OIDC_ISSUER") || strings.Contains(auth, "ZITADEL") {
+			t.Fatalf("auth.go is not the oidc variant:\n%s", auth)
+		}
+		if !strings.Contains(r.stdout, "  auth:    oidc\n") {
+			t.Fatalf("summary does not report the adapter:\n%s", r.stdout)
+		}
+		if strings.Contains(r.stdout, "kept:    ") && strings.Contains(r.stdout, "oidc,") {
+			t.Fatalf("the adapter must not be listed as a component:\n%s", r.stdout)
+		}
+	})
 }

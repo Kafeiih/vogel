@@ -83,6 +83,141 @@
       ]
     }
   ],
+  "authAdapters": {
+    "oidc": {
+      "slots": {
+        "main-auth-init": ".vogel/auth/oidc/main-auth-init.snippet",
+        "config-auth-func": ".vogel/auth/oidc/config-auth-func.snippet",
+        "config-auth-tests": ".vogel/auth/oidc/config-auth-tests.snippet",
+        "readme-auth-vars": ".vogel/auth/oidc/readme-auth-vars.snippet",
+        "runbook-section7": ".vogel/auth/oidc/runbook-section7.snippet",
+        "runbook-section11": ".vogel/auth/oidc/runbook-section11.snippet",
+        "deploy-env-auth": ".vogel/auth/oidc/deploy-env-auth.snippet"
+      },
+      "replacements": [
+        {
+          "path": "cmd/api/main.go",
+          "from": "\"github.com/kafeiih/vogel/auth/zitadel\"",
+          "to": "\"github.com/kafeiih/vogel/auth/oidc\""
+        },
+        {
+          "path": "internal/infrastructure/config/config.go",
+          "from": "\"github.com/kafeiih/vogel/auth/zitadel\"",
+          "to": "\"github.com/kafeiih/vogel/auth/oidc\""
+        },
+        {
+          "path": "internal/infrastructure/config/config.go",
+          "from": "\tZitadel  zitadel.Config\n",
+          "to": "\tOIDC     oidc.Config\n"
+        },
+        {
+          "path": "internal/infrastructure/config/config.go",
+          "from": "zitadelCfg := parseZitadelConfig(&errs)",
+          "to": "oidcCfg := parseOIDCConfig(&errs)"
+        },
+        {
+          "path": "internal/infrastructure/config/config.go",
+          "from": "\t\tZitadel: zitadelCfg,\n\t\tCerbos:  cerbosCfg,\n",
+          "to": "\t\tOIDC:   oidcCfg,\n\t\tCerbos: cerbosCfg,\n"
+        },
+        {
+          "path": "internal/infrastructure/config/config_security_test.go",
+          "from": "\"github.com/kafeiih/vogel/auth/zitadel\"",
+          "to": "\"github.com/kafeiih/vogel/auth/oidc\""
+        },
+        {
+          "path": "internal/infrastructure/config/helpers_test.go",
+          "from": "\tt.Setenv(\"ZITADEL_ISSUER\", \"https://auth.example.com\")\n\tt.Setenv(\"ZITADEL_CLIENT_ID\", \"client\")\n",
+          "to": "\tt.Setenv(\"OIDC_ISSUER\", \"https://auth.example.com\")\n\tt.Setenv(\"OIDC_AUDIENCE\", \"api\")\n"
+        },
+        {
+          "path": "internal/infrastructure/config/helpers_test.go",
+          "from": "\t\t\"ZITADEL_HTTP_TIMEOUT\", \"ZITADEL_MAX_TOKEN_LIFETIME\", \"ZITADEL_ALLOWED_AUTHORIZED_PARTIES\",\n\t\t\"ZITADEL_INTROSPECTION\", \"ZITADEL_INTROSPECTION_KEY_FILE\", \"ZITADEL_INTROSPECTION_CLIENT_SECRET\",\n\t\t\"ZITADEL_INTROSPECTION_CACHE_TTL\", \"ZITADEL_INTROSPECTION_CACHE_MAX_ENTRIES\",\n",
+          "to": "\t\t\"OIDC_HTTP_TIMEOUT\", \"OIDC_ROLES_CLAIM\",\n"
+        },
+        {
+          "path": "env.example",
+          "from": "ZITADEL_ISSUER=https://auth.institucion.gob\nZITADEL_CLIENT_ID=your-client-id-here\n",
+          "to": "OIDC_ISSUER=https://idp.example.com\nOIDC_AUDIENCE=your-api-audience-here\n# OIDC_ROLES_CLAIM=roles\n"
+        },
+        {
+          "path": "env.example",
+          "from": "<zitadel-user-id>",
+          "to": "<user-id>"
+        },
+        {
+          "path": "deploy/env.example",
+          "from": "<zitadel-user-id>",
+          "to": "<user-id>"
+        },
+        {
+          "path": "README.md",
+          "from": ", como `zitadel setup` / `zitadel\nstart` / `zitadel start-from-setup`:",
+          "to": ":"
+        },
+        {
+          "path": "deploy/env.example",
+          "from": "APP_URL=api.institucion.gob",
+          "to": "APP_URL=api.example.com"
+        },
+        {
+          "path": "deploy/env.example",
+          "from": "CORS_ALLOWED_ORIGINS=https://app.institucion.gob",
+          "to": "CORS_ALLOWED_ORIGINS=https://app.example.com"
+        },
+        {
+          "path": "internal/infrastructure/config/config_notification_test.go",
+          "from": "noreply@slep.gob.cl",
+          "to": "noreply@example.com"
+        },
+        {
+          "path": "internal/infrastructure/config/config_notification_test.go",
+          "from": "noreply@institution.cl",
+          "to": "noreply@example.org"
+        },
+        {
+          "path": "README.md",
+          "from": "`zitadel.Config`, `cerbos.Config`",
+          "to": "`oidc.Config`, `cerbos.Config`"
+        },
+        {
+          "path": "README.md",
+          "from": "`vogel/auth` + `vogel/auth/zitadel`",
+          "to": "`vogel/auth` + `vogel/auth/oidc`"
+        },
+        {
+          "path": "README.md",
+          "from": "por llamada a\n  Zitadel o S3",
+          "to": "por llamada al\n  proveedor OIDC o S3"
+        },
+        {
+          "path": "deploy/RUNBOOK.md",
+          "from": "`ZITADEL_ISSUER`, `ZITADEL_CLIENT_ID`, `CERBOS_HOST`",
+          "to": "`OIDC_ISSUER`, `OIDC_AUDIENCE`, `CERBOS_HOST`"
+        },
+        {
+          "path": "deploy/RUNBOOK.md",
+          "from": "`initializing zitadel` → ZITADEL_ISSUER o CLIENT_ID incorrectos, o Zitadel no responde",
+          "to": "`initializing oidc` → OIDC_ISSUER u OIDC_AUDIENCE incorrectos, o el proveedor OIDC no responde"
+        },
+        {
+          "path": "deploy/RUNBOOK.md",
+          "from": "| `initializing zitadel: context deadline exceeded` | Zitadel no responde en 15s | Verificar ZITADEL_ISSUER accesible |",
+          "to": "| `initializing oidc: ... context deadline exceeded` | El proveedor OIDC no responde en 15s | Verificar OIDC_ISSUER accesible |"
+        },
+        {
+          "path": "docs/CERBOS_POLICIES.md",
+          "from": "(Zitadel `UserID`) and `roles`\n(the `urn:zitadel:iam:org:project:roles` claim)",
+          "to": "(the token's `sub`) and `roles`\n(the claim named by `OIDC_ROLES_CLAIM`)"
+        },
+        {
+          "path": "docs/BPMS.md",
+          "from": "el `sub` de Zitadel",
+          "to": "el `sub` del token"
+        }
+      ]
+    }
+  },
   "alwaysRemove": [
     ".vogel"
   ],

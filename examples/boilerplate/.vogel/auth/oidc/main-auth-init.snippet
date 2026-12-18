@@ -1,0 +1,14 @@
+	authCtx, authCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer authCancel()
+
+	// vogel:component tracing begin
+	cfg.OIDC.WrapTransport = otel.Transport()
+	// vogel:component tracing end
+	authenticator, err := oidc.New(authCtx, cfg.OIDC)
+	if err != nil {
+		return fmt.Errorf("initializing oidc: %w", err)
+	}
+
+	appLogger.Info("oidc authenticator initialized",
+		"issuer", cfg.OIDC.Issuer,
+		"roles_claim", cfg.OIDC.RolesClaim)
