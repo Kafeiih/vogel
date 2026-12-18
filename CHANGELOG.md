@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-12-18
+
 ### Agregado
 
 - **`auth/oidc`: adaptador de `auth.Authenticator` para cualquier proveedor OpenID Connect estándar** (Google, Auth0, Keycloak, un Zitadel propio...), sin el SDK de Zitadel.

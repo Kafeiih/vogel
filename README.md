@@ -59,7 +59,7 @@ OpenID Connect estándar: la configuración pasa a `OIDC_ISSUER`,
 (opcional), y el código, los `env.example` y la documentación generados no
 mencionan a Zitadel. Sin el flag (o con `--auth zitadel`) la salida es la
 misma de siempre. `--auth oidc` requiere una versión de vogel que traiga
-`auth/oidc` (posterior a `v0.29.0`).
+`auth/oidc` (desde `v0.30.0`).
 
 La autorización usa por defecto un PDP de Cerbos. Con `--authz local` el
 proyecto usa `authz/local` en su lugar: un `authz.Checker` en el proceso, con
@@ -69,7 +69,7 @@ embebida en el binario y revisada en código. El proyecto no lleva el directorio
 de Cerbos, y el componente `cerbos` se quita solo: `--authz local --with
 cerbos` es un error. Sin el flag (o con `--authz cerbos`) la salida es la de
 siempre. `--authz local` requiere una versión de vogel que traiga
-`authz/local` (posterior a `v0.29.0`).
+`authz/local` (desde `v0.30.0`).
 
 ### Dentro de un monorepo
 
@@ -116,10 +116,10 @@ módulos del repositorio, generado por `.github/workflows/release.yaml` con
 | `vogel-boilerplate.cdx.json` | `examples/boilerplate`, módulo aparte con sus propias dependencias |
 | `SHA256SUMS` | Hash SHA-256 de los dos archivos anteriores |
 
-Para descargarlos y comprobarlos (reemplazar `v0.29.0` por la versión):
+Para descargarlos y comprobarlos (reemplazar `v0.30.0` por la versión):
 
 ```bash
-gh release download v0.29.0 -R Kafeiih/vogel -p '*.cdx.json' -p SHA256SUMS
+gh release download v0.30.0 -R Kafeiih/vogel -p '*.cdx.json' -p SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
