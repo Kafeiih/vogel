@@ -21,6 +21,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/kafeiih/vogel/internal/scaffold"
@@ -73,6 +74,8 @@ type config struct {
 	subdir     string
 	version    string
 	from       string
+	auth       string
+	authz      string
 	with       listFlag
 	without    listFlag
 	yes        bool
@@ -94,6 +97,11 @@ directory, the GitHub repository, the images and the database.
 The boilerplate comes from the vogel release this command was run at
 (@vX.Y.Z), downloaded from GitHub. --version picks another release; --from
 copies it from a local vogel checkout instead.
+
+The service validates bearer tokens with the Zitadel adapter by default;
+--auth oidc wires vogel/auth/oidc instead, for any standard OIDC provider.
+Authorization uses a Cerbos PDP by default; --authz local wires vogel/authz/local
+instead, an in-process checker with its policy in the repository.
 
 When stdin is a terminal each optional component is asked as a yes/no
 question. Otherwise, or with --yes, the template defaults are used, adjusted
@@ -119,6 +127,8 @@ func newFlagSet(cfg *config, output io.Writer) *flag.FlagSet {
 	fs.StringVar(&cfg.subdir, "subdir", "", "generate the service at this `path` of a monorepo (like services/api): its workflows and dependabot.yml go to the repository root's .github, its release tags become <last segment>-vX.Y.Z, and git is left to the repository (default --dir ./<name>/<path>)")
 	fs.StringVar(&cfg.version, "version", "", "vogel release `vX.Y.Z` to scaffold from and require (default: the version this command was run at)")
 	fs.StringVar(&cfg.from, "from", "", "copy the boilerplate from this local vogel checkout `dir` (its root); go.mod keeps a replace to it")
+	fs.StringVar(&cfg.auth, "auth", "", "auth `adapter` of the new project: zitadel (default) or oidc, which validates tokens of any standard OIDC provider (Google, Auth0, Keycloak, ...) through vogel/auth/oidc and replaces every ZITADEL_* variable with OIDC_ISSUER, OIDC_AUDIENCE and the optional OIDC_ROLES_CLAIM and OIDC_HTTP_TIMEOUT")
+	fs.StringVar(&cfg.authz, "authz", "", "authorization `adapter` of the new project: cerbos (default) or local, an in-process checker whose roles-to-permissions policy is a file in the repository (policy.yaml, embedded in the binary), with no Cerbos service, image, environment variables or CI jobs; it removes the cerbos component and cannot be combined with --with cerbos")
 	fs.Var(&cfg.with, "with", "keep `component` (repeatable)")
 	fs.Var(&cfg.without, "without", "remove `component` (repeatable)")
 	fs.BoolVar(&cfg.yes, "yes", false, "do not ask; use the template defaults plus --with/--without")
@@ -173,6 +183,20 @@ func parseArgs(args []string) (*config, error) {
 	}
 	if err := scaffold.ValidateName(cfg.name); err != nil {
 		return nil, err
+	}
+	if err := scaffold.ValidateAuth(cfg.auth); err != nil {
+		return nil, fmt.Errorf("--auth: %w", err)
+	}
+	if err := scaffold.ValidateAuthz(cfg.authz); err != nil {
+		return nil, fmt.Errorf("--authz: %w", err)
+	}
+	if cfg.authz == scaffold.AuthzLocal {
+		if slices.Contains(cfg.with, "cerbos") {
+			return nil, errors.New("--authz local cannot be combined with --with cerbos: the local adapter replaces the Cerbos PDP")
+		}
+		if !slices.Contains(cfg.without, "cerbos") {
+			cfg.without = append(cfg.without, "cerbos")
+		}
 	}
 	// --with/--without conflicts are checked by scaffold.Select once the
 	// manifest is known.
@@ -235,6 +259,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Subdir:     cfg.subdir,
 		Version:    cfg.version,
 		From:       cfg.from,
+		Auth:       cfg.auth,
+		Authz:      cfg.authz,
 		SkipTidy:   cfg.skipTidy,
 		SkipChecks: cfg.skipChecks,
 		NoGit:      cfg.noGit,
@@ -383,6 +409,12 @@ func printSummary(stdout, stderr io.Writer, cfg *config, m *scaffold.Manifest, r
 	printf(stdout, "  vogel:   %s\n", res.Version)
 	printf(stdout, "  kept:    %s\n", list(res.Kept))
 	printf(stdout, "  removed: %s\n", list(res.Removed))
+	if cfg.auth != "" && cfg.auth != scaffold.AuthZitadel {
+		printf(stdout, "  auth:    %s\n", cfg.auth)
+	}
+	if cfg.authz != "" && cfg.authz != scaffold.AuthzCerbos {
+		printf(stdout, "  authz:   %s\n", cfg.authz)
+	}
 	for _, name := range res.Cascaded {
 		printf(stdout, "  %s was removed because it requires %s\n", name, requirementsOf(m, name))
 	}

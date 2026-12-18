@@ -1,0 +1,10 @@
+Validación de tokens OIDC (cualquier proveedor estándar: Google, Auth0,
+Keycloak...). `OIDC_ISSUER` y `OIDC_AUDIENCE` son obligatorias;
+el arranque falla con un valor inválido, nombrando la variable:
+
+| Variable | Default | Efecto |
+|---|---|---|
+| `OIDC_ISSUER` | — | URL del emisor, tal como aparece en el claim `iss` (Auth0 la lleva con `/` final). El arranque descarga su discovery document. `http://` solo se acepta para `localhost`. |
+| `OIDC_AUDIENCE` | — | Valor que debe contener el claim `aud` del token: el identificador de esta API en el proveedor. Se valida siempre. |
+| `OIDC_ROLES_CLAIM` | vacía | Claim con los roles del usuario; una ruta con puntos entra en objetos anidados (`roles`, `realm_access.roles`). Vacía: el usuario no tiene roles. |
+| `OIDC_HTTP_TIMEOUT` | `10s` | Timeout de cada request al emisor (discovery, JWKS). Debe ser mayor que cero. |

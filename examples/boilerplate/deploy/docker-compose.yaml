@@ -187,8 +187,10 @@ services:
         # vogel:component worker end
         - *scrub-db-admin-secrets
       DB_URL: postgres://app_runtime:${APP_RUNTIME_PASSWORD:?set APP_RUNTIME_PASSWORD in deploy/.env}@${DB_HOST:?set DB_HOST in deploy/.env}:${DB_PORT:-5432}/${DB_NAME:?set DB_NAME in deploy/.env}?sslmode=${DB_SSLMODE:-verify-full}&sslrootcert=/etc/ssl/rds/global-bundle.pem
+      # vogel:component authzcerbos begin
       CERBOS_HOST: ${CERBOS_HOST:?set CERBOS_HOST and CERBOS_PLAINTEXT together in deploy/.env}
       CERBOS_PLAINTEXT: ${CERBOS_PLAINTEXT:?set CERBOS_HOST and CERBOS_PLAINTEXT together in deploy/.env}
+      # vogel:component authzcerbos end
     volumes:
       - *rds-ca
     restart: unless-stopped

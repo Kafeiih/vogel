@@ -1,0 +1,26 @@
+## 7. Certificado TLS / JWKS del proveedor OIDC
+
+**Sintoma:** Todas las requests autenticadas fallan con 401.
+
+**Verificar:**
+
+```bash
+# Probar endpoint publico (no requiere auth)
+curl -s http://localhost:8080/healthz
+
+# Si healthz funciona pero auth falla, verificar el proveedor OIDC.
+# Escribir siempre el esquema: sin el, curl probaria http en el puerto 80.
+curl -s "$OIDC_ISSUER/.well-known/openid-configuration"
+```
+
+**Si el proveedor no responde:**
+
+1. Verificar que `OIDC_ISSUER` es accesible desde el servidor de la app
+2. Verificar DNS y firewall
+3. Si el proveedor esta temporalmente caido, la app sigue aceptando los tokens firmados con claves ya cacheadas y rechaza con 503 los que necesitan refrescar las JWKS keys
+4. Reiniciar la app cuando el proveedor este disponible: `docker restart api`
+
+**Si el certificado TLS del proveedor expiro:**
+
+1. Renovar el certificado en el proveedor
+2. Reiniciar la app para refrescar la cache de JWKS

@@ -2,6 +2,7 @@ package scaffold
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"regexp"
 )
@@ -12,6 +13,11 @@ var (
 	// markerLikeRe catches lines that look like a marker but do not match
 	// markerRe, so a typo fails loudly instead of leaking into the output.
 	markerLikeRe = regexp.MustCompile(`^(//|#|--|<!--)\s*vogel:(component|only)\b`)
+	// slotRe matches a `vogel:slot <name>` line, which an auth adapter
+	// replaces with its snippet of that name.
+	slotRe = regexp.MustCompile(`^(//|#|--|<!--)\s*vogel:slot ([a-z][a-z0-9-]*)\s*(-->)?$`)
+	// slotLikeRe catches slot lines slotRe rejects.
+	slotLikeRe = regexp.MustCompile(`^(//|#|--|<!--)\s*vogel:slot\b`)
 )
 
 // MarkerError reports an invalid marker. File is set by the caller that knows
@@ -48,6 +54,16 @@ func (f markerFrame) label() string {
 // missing from selection are unknown components and fail. Blocks nest: a
 // deleted outer block deletes everything inside it.
 func StripMarkers(content []byte, selection map[string]bool) ([]byte, error) {
+	return StripMarkersWith(content, selection, nil)
+}
+
+// StripMarkersWith is StripMarkers plus slots: a `vogel:slot <name>` line
+// outside a deleted block is replaced by slots[name] (a missing final newline
+// is added; the snippet's own component markers follow the same
+// selection). A nil slots map drops every slot line, which is what the
+// default auth adapter wants; a non-nil one fails on a slot it does not define,
+// so template drift is caught.
+func StripMarkersWith(content []byte, selection map[string]bool, slots map[string]string) ([]byte, error) {
 	var (
 		out   bytes.Buffer
 		stack []markerFrame
@@ -71,9 +87,36 @@ func StripMarkers(content []byte, selection map[string]bool) ([]byte, error) {
 			rest = nil
 		}
 		trimmed := bytes.TrimSpace(line)
+		if sm := slotRe.FindSubmatch(trimmed); sm != nil {
+			if html, closed := string(sm[1]) == "<!--", len(sm[3]) > 0; html != closed {
+				return nil, &MarkerError{Line: lineNo, Msg: fmt.Sprintf("malformed marker %q", trimmed)}
+			}
+			snippet, defined := slots[string(sm[2])]
+			if slots != nil && !defined {
+				return nil, &MarkerError{Line: lineNo, Msg: fmt.Sprintf("unknown slot %q", sm[2])}
+			}
+			if keeping() && defined && snippet != "" {
+				// The snippet's own component markers follow the same
+				// selection (a tracing line inside an auth snippet, say).
+				body, err := StripMarkersWith([]byte(snippet), selection, nil)
+				if err != nil {
+					var me *MarkerError
+					if errors.As(err, &me) {
+						me.Msg = fmt.Sprintf("slot %q snippet: %s", sm[2], me.Msg)
+						me.Line = lineNo
+					}
+					return nil, err
+				}
+				out.Write(body)
+				if len(body) > 0 && body[len(body)-1] != '\n' {
+					out.WriteByte('\n')
+				}
+			}
+			continue
+		}
 		m := markerRe.FindSubmatch(trimmed)
 		if m == nil {
-			if markerLikeRe.Match(trimmed) {
+			if markerLikeRe.Match(trimmed) || slotLikeRe.Match(trimmed) {
 				return nil, &MarkerError{Line: lineNo, Msg: fmt.Sprintf("malformed marker %q", trimmed)}
 			}
 			if keeping() {

@@ -1,0 +1,6 @@
+	authzChecker, err := loadAuthzPolicy()
+	if err != nil {
+		return fmt.Errorf("loading authorization policy: %w", err)
+	}
+
+	appLogger.Info("authorization policy loaded")

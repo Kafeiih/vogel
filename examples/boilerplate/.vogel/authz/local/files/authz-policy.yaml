@@ -1,0 +1,20 @@
+# Who may do what. Deny by default: an action is allowed only when one of the
+# caller's roles lists it for the resource kind. Roles come from the token.
+# Change together with rolematrix_test.go, docs/AUTHZ_POLICY.md and the
+# RequirePermission calls in internal/interfaces/http/router.go; the
+# service refuses to start when this file is malformed.
+version: 1
+roles:
+  admin:
+    "audit:entry": [list, view]
+    # vogel:component bpms begin
+    "bpms:process": [publish, read, start]
+    "bpms:case": [claim, inbox, submit, view]
+    # vogel:component bpms end
+  auditor:
+    "audit:entry": [view]
+  # vogel:component bpms begin
+  operator:
+    "bpms:process": [read, start]
+    "bpms:case": [claim, inbox, submit, view]
+  # vogel:component bpms end

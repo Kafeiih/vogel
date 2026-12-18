@@ -236,6 +236,86 @@ rechaza cualquier resource con ID vacío antes de evaluar la política):
 func RequirePermission(checker authz.Checker, resourceKind, action string, logger *slog.Logger, opts ...AuthOption) func(http.Handler) http.Handler
 ```
 
+### Otro proveedor: `auth/oidc`
+
+`auth/oidc` implementa el mismo puerto para cualquier proveedor OpenID Connect
+estándar, sin depender del SDK de un proveedor. Descubre el emisor al
+construirse, verifica el JWT localmente y guarda las JWKS en memoria:
+
+```go
+authn, err := oidc.New(ctx, oidc.Config{
+	Issuer:     "https://keycloak.example.com/realms/app", // tal como aparece en `iss`
+	Audience:   "my-api",                                  // obligatoria
+	RolesClaim: "realm_access.roles",                      // vacío: sin roles
+})
+```
+
+- **Qué valida:** firma (solo `RS256`, `ES256` o `PS256`; nunca `none` ni
+  HMAC), `iss`, `aud`, `exp`, `nbf` e `iat`, estos con un minuto de tolerancia
+  al desfase de relojes. Un token sin `sub` se rechaza.
+- **Principal:** `sub` es el `UserID`; `preferred_username` (o `email`, si no
+  hay) el `Username`; `RolesClaim` el origen de los roles. Un claim ausente o de
+  otro tipo da cero roles, no un error.
+- **Caídas:** si refrescar las JWKS falla por red, timeout o un 5xx del emisor,
+  el error envuelve `auth.ErrServiceUnavailable` (503). Los tokens firmados con
+  una clave ya en caché siguen validando mientras el emisor está caído.
+- **Límites hacia el emisor:** las respuestas (discovery y JWKS) no pueden pasar
+  de 1 MiB y no se siguen redirecciones; en ambos casos falla la llamada
+  (`ErrServiceUnavailable` al refrescar claves). Las JWKS se vuelven a
+  descargar como mucho una vez cada `Config.JWKSRefreshMinInterval` (30 s por
+  defecto): un token con `kid` desconocido, o con firma que no verifica contra
+  las claves en caché, dentro de ese intervalo se rechaza con
+  `ErrUnauthenticated` sin llamar al emisor. Tras una rotación de claves, los
+  tokens de la clave nueva se aceptan como mucho ese tiempo después del primero
+  que la nombra.
+- **Revocación:** no hay introspección; un token emitido vale hasta su `exp`.
+  Con `auth/zitadel` y `Config.Introspection` se puede acotar esa ventana.
+- **Transporte:** `HTTPTimeout` (10 s por defecto) acota cada request al
+  emisor; `WrapTransport` permite trazarlos. `http://` solo se acepta para
+  `localhost`.
+
+### Sin servicio externo: `authz/local`
+
+`authz/local` implementa `authz.Checker` dentro del proceso, para proyectos que
+no justifican un PDP aparte. La política es un archivo YAML en el repositorio
+del servicio; se carga una vez al arrancar y no cambia después:
+
+```yaml
+version: 1
+roles:
+  admin:
+    "audit:entry": [list, view]
+  auditor:
+    "audit:entry": [view]
+```
+
+```go
+checker, err := local.Load("authz-policy.yaml") // o local.Parse(embebido)
+if err != nil {
+	return fmt.Errorf("authorization policy: %w", err) // el arranque falla cerrado
+}
+```
+
+- **Semántica:** niega por defecto. Se permite una acción solo si algún rol del
+  principal la lista para ese tipo de recurso; los nombres son exactos y
+  distinguen mayúsculas, sin comodines. Un principal sin roles, o un recurso o
+  acción desconocidos, dan `false` (403 en `RequirePermission`); `IsAllowed` no
+  devuelve error, así que nunca produce un 503. El ID del principal, los
+  atributos y el ID del recurso no intervienen: las reglas por instancia van en
+  `access.Guard`.
+- **Validación al cargar:** versión distinta de `1`, claves desconocidas, roles
+  o recursos vacíos, acciones vacías o repetidas, y claves duplicadas fallan con
+  un error que nombra el archivo. Un archivo vacío también falla.
+- **Concurrencia:** el `Checker` es inmutable tras cargarse; se puede usar desde
+  cualquier número de goroutines sin bloqueo.
+- **Pruebas:** `Rules()` devuelve una copia (recurso → acción → roles
+  ordenados), útil para afirmar en un test que la política coincide con la
+  tabla de rutas.
+- **`create-vogel-app --authz local`:** el proyecto generado embebe
+  `cmd/api/authz-policy.yaml` en el binario, sin variables de entorno de
+  autorización ni archivos que desplegar, y lleva un test que compara esa
+  política con la matriz de roles de las rutas.
+
 ### Revocación de tokens: introspección opcional en `auth/zitadel`
 
 Por defecto `auth/zitadel` verifica el access token localmente (firma con el

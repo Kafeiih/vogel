@@ -1,0 +1,15 @@
+func parseOIDCConfig(errs *config.Errors) oidc.Config {
+	cfg := oidc.Config{
+		Issuer:     errs.Require("OIDC_ISSUER"),
+		Audience:   errs.Require("OIDC_AUDIENCE"),
+		RolesClaim: strings.TrimSpace(os.Getenv("OIDC_ROLES_CLAIM")),
+
+		HTTPTimeout: errs.Duration("OIDC_HTTP_TIMEOUT", oidc.DefaultHTTPTimeout),
+	}
+	if cfg.HTTPTimeout <= 0 {
+		errs.Addf("OIDC_HTTP_TIMEOUT: must be greater than zero")
+		cfg.HTTPTimeout = oidc.DefaultHTTPTimeout
+	}
+	return cfg
+}
+

@@ -1,0 +1,67 @@
+func TestLoad_OIDCDefaults(t *testing.T) {
+	setRequiredEnv(t, "production")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	o := cfg.OIDC
+	if o.Issuer != "https://auth.example.com" || o.Audience != "api" {
+		t.Errorf("Issuer, Audience = %q, %q", o.Issuer, o.Audience)
+	}
+	if o.HTTPTimeout != oidc.DefaultHTTPTimeout {
+		t.Errorf("HTTPTimeout = %v, want %v", o.HTTPTimeout, oidc.DefaultHTTPTimeout)
+	}
+	if o.RolesClaim != "" {
+		t.Errorf("RolesClaim = %q, want none", o.RolesClaim)
+	}
+}
+
+func TestLoad_OIDCSettings(t *testing.T) {
+	setRequiredEnv(t, "production")
+	t.Setenv("OIDC_HTTP_TIMEOUT", "3s")
+	t.Setenv("OIDC_ROLES_CLAIM", " realm_access.roles ")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.OIDC.HTTPTimeout != 3*time.Second {
+		t.Errorf("HTTPTimeout = %v, want 3s", cfg.OIDC.HTTPTimeout)
+	}
+	if cfg.OIDC.RolesClaim != "realm_access.roles" {
+		t.Errorf("RolesClaim = %q, want realm_access.roles", cfg.OIDC.RolesClaim)
+	}
+}
+
+func TestLoad_OIDCInvalidSettings(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		unset   string
+		wantVar string
+	}{
+		{name: "missing issuer", unset: "OIDC_ISSUER", wantVar: "OIDC_ISSUER"},
+		{name: "missing audience", unset: "OIDC_AUDIENCE", wantVar: "OIDC_AUDIENCE"},
+		{name: "negative HTTP timeout", env: map[string]string{"OIDC_HTTP_TIMEOUT": "-1s"}, wantVar: "OIDC_HTTP_TIMEOUT"},
+		{name: "zero HTTP timeout", env: map[string]string{"OIDC_HTTP_TIMEOUT": "0s"}, wantVar: "OIDC_HTTP_TIMEOUT"},
+		{name: "malformed HTTP timeout", env: map[string]string{"OIDC_HTTP_TIMEOUT": "soon"}, wantVar: "OIDC_HTTP_TIMEOUT"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequiredEnv(t, "production")
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			if tt.unset != "" {
+				unsetEnv(t, tt.unset)
+			}
+
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tt.wantVar) {
+				t.Fatalf("Load() error = %v, want an error naming %s", err, tt.wantVar)
+			}
+		})
+	}
+}
+
