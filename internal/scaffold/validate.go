@@ -12,6 +12,7 @@ var (
 	moduleHostRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*\.[a-z0-9.-]*[a-z0-9]$`)
 	moduleElemRe  = regexp.MustCompile(`^[A-Za-z0-9_~.-]+$`)
 	componentRe   = regexp.MustCompile(`^[a-z]+$`)
+	slotNameRe    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	maxNameLength = 50
 	// maxOwnerLength is GitHub's limit for user and organization names.
 	maxOwnerLength = 39
@@ -58,6 +59,10 @@ type TemplateValues struct {
 	Owner     string
 	ImageBase string
 	Module    string
+	// Auth and Authz are the resolved adapter names (never empty), so a
+	// replacement can write the right text for every combination.
+	Auth  string
+	Authz string
 }
 
 // Derive computes the template values for a project.
@@ -78,5 +83,7 @@ func (v TemplateValues) asMap() map[string]string {
 		"Owner":     v.Owner,
 		"ImageBase": v.ImageBase,
 		"Module":    v.Module,
+		"Auth":      v.Auth,
+		"Authz":     v.Authz,
 	}
 }

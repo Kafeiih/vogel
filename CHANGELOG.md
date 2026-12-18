@@ -7,6 +7,31 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.30.1] — 2026-12-18
+
+### Cambiado
+
+- **`create-vogel-app --auth oidc`: los `env.example` generados traen `OIDC_ROLES_CLAIM=roles` activo**, en vez de comentado. Sin ese valor el servicio no lee roles del token, así que todo usuario recibía 403 en las rutas con permisos. Un proveedor que publica los roles en otro claim (`realm_access.roles` en Keycloak, un claim con URL en Auth0) sigue necesitando ajustarlo. La salida con `--auth zitadel` no cambia.
+
+## [0.30.0] — 2026-12-18
+
+### Agregado
+
+- **`auth/oidc`: adaptador de `auth.Authenticator` para cualquier proveedor OpenID Connect estándar** (Google, Auth0, Keycloak, un Zitadel propio...), sin el SDK de Zitadel.
+  - **Verificación local:** descubre el emisor (`Config.Issuer`) y verifica el JWT con las JWKS en caché, que se refrescan ante un `kid` desconocido. Acepta solo `RS256`, `ES256` y `PS256`. Valida firma, `iss`, `aud` (`Config.Audience`, obligatoria), `exp`, `nbf` e `iat`, con un minuto de tolerancia.
+  - **Principal:** `sub` es el `UserID`; `preferred_username` o `email`, el `Username`. Los roles salen del claim de `Config.RolesClaim`, con ruta de puntos (`roles`, `realm_access.roles`); vacío, sin roles.
+  - **Errores:** como `auth/zitadel`, envuelven `auth.ErrUnauthenticated`, o `auth.ErrServiceUnavailable` cuando falla la descarga de claves del emisor. `HTTPTimeout` y `WrapTransport` acotan y permiten trazar cada llamada al emisor.
+  - **Límites hacia el emisor:** timeout por llamada, respuestas de discovery y JWKS de hasta 1 MiB, sin seguir redirecciones, y descargas de JWKS separadas al menos `Config.JWKSRefreshMinInterval` (30 s por defecto). Un token con `kid` desconocido dentro del intervalo se rechaza con `ErrUnauthenticated` sin llamar al emisor, así que un cliente anónimo no puede hacer que el servicio golpee al emisor en cada request. Tras una rotación de claves, la clave nueva se acepta como mucho ese intervalo después.
+  - **Dependencia nueva:** `github.com/coreos/go-oidc/v3`, que ya usa `go-jose/v4`, presente en el módulo.
+  - **Estabilidad:** experimental (`docs/STABILITY.md`).
+- **`create-vogel-app --auth zitadel|oidc` elige el adaptador de autenticación del servicio generado.** Con `oidc` el proyecto usa `auth/oidc` y su configuración pasa a `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_ROLES_CLAIM` y `OIDC_HTTP_TIMEOUT`; el código, los `env.example`, el README y la documentación generados no mencionan a Zitadel. Sin el flag, o con `--auth zitadel`, la salida es idéntica a la de antes. Requiere el boilerplate de esta versión: con `--version` anterior falla con un error de uso.
+- **`authz/local`: `authz.Checker` en el proceso, sin Cerbos ni otro servicio.** La política es un archivo YAML (`version: 1`, roles → tipo de recurso → acciones) que se carga al arrancar.
+  - **Semántica:** niega por defecto, coincidencia exacta, sin comodines; un principal sin roles recibe `false` (403 en `RequirePermission`), nunca un error (503). Inmutable tras cargarse y seguro para uso concurrente; `Rules()` devuelve una copia para comparar la política con la tabla de rutas.
+  - **Validación estricta:** versión desconocida, claves desconocidas, roles vacíos, recursos sin acciones, acciones vacías y entradas duplicadas hacen fallar la carga, con un error que nombra el archivo.
+  - **Dependencia:** `go.yaml.in/yaml/v3`, ya presente en el módulo.
+  - **Estabilidad:** experimental (`docs/STABILITY.md`).
+- **`create-vogel-app --authz cerbos|local` elige el adaptador de autorización del servicio generado.** Con `local` el proyecto usa `authz/local` con la política en `cmd/api/authz-policy.yaml` (embebida en el binario, equivalente a las políticas de Cerbos del boilerplate, bpms incluido) y no lleva el directorio `cerbos/`, el servicio, la imagen, las variables `CERBOS_*` ni los jobs de CI de Cerbos; el arranque ya no consulta a un PDP. `--authz local` quita el componente `cerbos` y es incompatible con `--with cerbos`. El valor por defecto es `cerbos` y su salida no cambia. `check-generated.sh` construye y prueba cuatro combinaciones nuevas con `--authz local` y falla ante cualquier mención de Cerbos.
+
 ## [0.29.0] — 2026-12-14
 
 ### Agregado

@@ -275,6 +275,7 @@ func parseBool(errs *config.Errors, key string, def bool) bool {
 	return v
 }
 
+// vogel:component zitadel begin
 const defaultMaxTokenLifetime = 12 * time.Hour
 
 func parseZitadelConfig(errs *config.Errors) zitadel.Config {
@@ -323,6 +324,8 @@ func parseZitadelConfig(errs *config.Errors) zitadel.Config {
 	return cfg
 }
 
+// vogel:component zitadel end
+// vogel:slot config-auth-func
 // vogel:component worker begin
 func WorkerSchema() string {
 	return config.String("WORKER_SCHEMA", "river")
@@ -497,6 +500,7 @@ func parseProfileHolders(errs *config.Errors, raw string) []ProfileHolder {
 }
 
 // vogel:component bpms end
+// vogel:component authzcerbos begin
 func parseCerbosConfig(errs *config.Errors) cerbos.Config {
 	if _, ok := os.LookupEnv("CERBOS_TLS"); ok {
 		errs.Addf("CERBOS_TLS is no longer read: remove it and set CERBOS_PLAINTEXT=true only if the Cerbos PDP listens without TLS (TLS is the default)")
@@ -507,6 +511,7 @@ func parseCerbosConfig(errs *config.Errors) cerbos.Config {
 	}
 }
 
+// vogel:component authzcerbos end
 // vogel:component notification begin
 func parseNotificationConfig() NotificationConfig {
 	smtpPort := 587

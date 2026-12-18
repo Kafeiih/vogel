@@ -2,15 +2,98 @@
   "modulePath": "github.com/kafeiih/vogel/examples/boilerplate",
   "minVogelVersion": "v0.10.0",
   "components": [
-    {"name": "worker", "prompt": "Keep the worker?", "default": true, "requires": [], "paths": ["cmd/worker"]},
-    {"name": "notification", "prompt": "Keep notifications?", "default": true, "requires": ["worker"], "paths": []},
-    {"name": "cerbos", "prompt": "Keep the bundled Cerbos PDP?", "default": true, "requires": [], "paths": ["cerbos"]},
-    {"name": "storage", "prompt": "Keep S3 storage?", "default": false, "requires": [], "paths": []}
+    {
+      "name": "worker",
+      "prompt": "Keep the worker?",
+      "default": true,
+      "requires": [],
+      "paths": [
+        "cmd/worker"
+      ]
+    },
+    {
+      "name": "notification",
+      "prompt": "Keep notifications?",
+      "default": true,
+      "requires": [
+        "worker"
+      ],
+      "paths": []
+    },
+    {
+      "name": "cerbos",
+      "prompt": "Keep the bundled Cerbos PDP?",
+      "default": true,
+      "requires": [],
+      "paths": [
+        "cerbos"
+      ]
+    },
+    {
+      "name": "storage",
+      "prompt": "Keep S3 storage?",
+      "default": false,
+      "requires": [],
+      "paths": []
+    }
   ],
-  "alwaysRemove": [".vogel"],
+  "authAdapters": {
+    "oidc": {
+      "slots": {
+        "auth-const": ".vogel/auth/oidc/auth-const.snippet"
+      },
+      "replacements": [
+        {
+          "path": "internal/app/auth.go",
+          "from": "set ZITADEL_CLIENT_ID",
+          "to": "set OIDC_AUDIENCE for {{.Name}}"
+        }
+      ]
+    }
+  },
+  "authzAdapters": {
+    "local": {
+      "slots": {
+        "authz-const": ".vogel/authz/local/authz-const.snippet"
+      },
+      "files": {
+        "internal/app/policy.yaml": ".vogel/authz/local/policy.yaml"
+      },
+      "remove": [
+        "internal/app/legacy.txt"
+      ],
+      "replacements": [
+        {
+          "path": "internal/app/authz.go",
+          "from": "const AuthzHelp = \"cerbos\"",
+          "to": "const AuthzHelp = \"{{.Name}} policy file\""
+        }
+      ]
+    }
+  },
+  "alwaysRemove": [
+    ".vogel"
+  ],
   "replacements": [
-    {"path": "deploy/docker-compose.yaml", "from": "ghcr.io/kafeiih/vogel-boilerplate", "to": "{{.ImageBase}}"},
-    {"path": "cerbos/config.yaml", "from": "boilerplate-pdp", "to": "{{.Name}}-pdp"},
-    {"path": "Makefile", "from": "boilerplate_db", "to": "{{.DBName}}"}
+    {
+      "path": "deploy/docker-compose.yaml",
+      "from": "ghcr.io/kafeiih/vogel-boilerplate",
+      "to": "{{.ImageBase}}"
+    },
+    {
+      "path": "internal/app/authz.go",
+      "from": "const Combo = \"default\"",
+      "to": "const Combo = \"{{.Auth}}+{{.Authz}}\""
+    },
+    {
+      "path": "cerbos/config.yaml",
+      "from": "boilerplate-pdp",
+      "to": "{{.Name}}-pdp"
+    },
+    {
+      "path": "Makefile",
+      "from": "boilerplate_db",
+      "to": "{{.DBName}}"
+    }
   ]
 }

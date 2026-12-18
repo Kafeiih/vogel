@@ -34,7 +34,7 @@ module github.com/kafeiih/vogel/examples/boilerplate
 
 go 1.25.7
 
-require github.com/kafeiih/vogel v0.29.0
+require github.com/kafeiih/vogel v0.30.1
 
 replace github.com/kafeiih/vogel => ../..
 ```
@@ -58,7 +58,7 @@ de paso, en un test de regresión de la API pública de `vogel` (ver el job
 ```bash
 cd tu-servicio-nuevo/
 go mod edit -dropreplace github.com/kafeiih/vogel
-go get github.com/kafeiih/vogel@v0.29.0
+go get github.com/kafeiih/vogel@v0.30.1
 go mod tidy
 ```
 
@@ -144,6 +144,7 @@ duraciones mayores que cero; un valor inválido, cero o negativo hace fallar
 el arranque. Las esperas y retenciones se exponen en los histogramas
 `db_pool_acquire_wait_seconds` y `db_pool_conn_hold_seconds`.
 
+<!-- vogel:component zitadel begin -->
 Validación de tokens de Zitadel (todas opcionales; el arranque falla con un
 valor inválido o una combinación incoherente, nombrando la variable):
 
@@ -156,7 +157,10 @@ valor inválido o una combinación incoherente, nombrando la variable):
 | `ZITADEL_INTROSPECTION_KEY_FILE` / `ZITADEL_INTROSPECTION_CLIENT_SECRET` | — | `key.json` de la app API, o su client secret. Definir una sin `ZITADEL_INTROSPECTION=true` es un error. |
 | `ZITADEL_INTROSPECTION_CACHE_TTL` | `30s` | Cuánto se reutiliza un resultado activo; es también lo máximo que un token revocado sigue aceptado. |
 | `ZITADEL_INTROSPECTION_CACHE_MAX_ENTRIES` | `10000` | Resultados en caché. |
+<!-- vogel:component zitadel end -->
+<!-- vogel:slot readme-auth-vars -->
 
+<!-- vogel:component authzcerbos begin -->
 `CERBOS_PLAINTEXT` (opcional, `false` por defecto) desactiva TLS hacia el
 PDP de Cerbos. Sin ella la conexión gRPC usa TLS; el contenedor local de
 Cerbos escucha sin TLS, por eso el `.env` local la pone en `true`. Nunca la active en staging ni en producción: las decisiones
@@ -167,6 +171,7 @@ variable sigue definida (con cualquier valor), el arranque falla con un
 error que indica usar `CERBOS_PLAINTEXT`, para que la migración no pase
 inadvertida.
 
+<!-- vogel:component authzcerbos end -->
 `TRUSTED_PROXIES` (opcional, vacía por defecto) lista, separados por comas,
 los CIDR o IP de los proxies inversos o balanceadores cuyas cabeceras
 `X-Forwarded-For` / `X-Real-IP` se aceptan para resolver la IP del cliente

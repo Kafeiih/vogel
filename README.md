@@ -42,7 +42,7 @@ go run github.com/kafeiih/vogel/cmd/create-vogel-app@vX.Y.Z mi-servicio
 Pregunta el *owner* de GitHub y qué componentes opcionales conservar (worker con
 River, notificaciones del worker, el PDP de Cerbos empaquetado, storage S3 y,
 apagada por defecto, la base BPMS de `workflow`, `action` y `document`);
-auditoría, autorización, Zitadel, métricas y el contrato OpenAPI vienen siempre. Reescribe
+auditoría, autorización, la validación de tokens, métricas y el contrato OpenAPI vienen siempre. Reescribe
 el módulo (`github.com/<owner>/<nombre>`), quita el `replace` de vogel, renombra
 las imágenes a `ghcr.io/<owner>/<nombre>[-worker|-cerbos]` y la base a
 `<nombre>_db`, corre `go mod tidy`, hace `git init` con un primer commit y
@@ -51,6 +51,25 @@ muestra el `gh repo create` para subirlo; no hace ninguna acción remota. Con
 todo. Desde un checkout local de vogel, `--from <ruta>` usa ese boilerplate en
 lugar de descargar el del tag (el proyecto queda con un `replace` a esa ruta,
 solo para desarrollo). Requiere `v0.10.0` o posterior.
+
+La validación de tokens usa por defecto el adaptador de Zitadel. Con
+`--auth oidc` el proyecto usa `auth/oidc` en su lugar, para cualquier proveedor
+OpenID Connect estándar: la configuración pasa a `OIDC_ISSUER`,
+`OIDC_AUDIENCE`, `OIDC_ROLES_CLAIM` (opcional) y `OIDC_HTTP_TIMEOUT`
+(opcional), y el código, los `env.example` y la documentación generados no
+mencionan a Zitadel. Sin el flag (o con `--auth zitadel`) la salida es la
+misma de siempre. `--auth oidc` requiere una versión de vogel que traiga
+`auth/oidc` (desde `v0.30.0`).
+
+La autorización usa por defecto un PDP de Cerbos. Con `--authz local` el
+proyecto usa `authz/local` en su lugar: un `authz.Checker` en el proceso, con
+la política (roles → recursos → acciones) en `cmd/api/authz-policy.yaml`,
+embebida en el binario y revisada en código. El proyecto no lleva el directorio
+`cerbos/`, ni el servicio, la imagen, las variables `CERBOS_*` o los jobs de CI
+de Cerbos, y el componente `cerbos` se quita solo: `--authz local --with
+cerbos` es un error. Sin el flag (o con `--authz cerbos`) la salida es la de
+siempre. `--authz local` requiere una versión de vogel que traiga
+`authz/local` (desde `v0.30.0`).
 
 ### Dentro de un monorepo
 
@@ -97,10 +116,10 @@ módulos del repositorio, generado por `.github/workflows/release.yaml` con
 | `vogel-boilerplate.cdx.json` | `examples/boilerplate`, módulo aparte con sus propias dependencias |
 | `SHA256SUMS` | Hash SHA-256 de los dos archivos anteriores |
 
-Para descargarlos y comprobarlos (reemplazar `v0.29.0` por la versión):
+Para descargarlos y comprobarlos (reemplazar `v0.30.1` por la versión):
 
 ```bash
-gh release download v0.29.0 -R Kafeiih/vogel -p '*.cdx.json' -p SHA256SUMS
+gh release download v0.30.1 -R Kafeiih/vogel -p '*.cdx.json' -p SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
@@ -135,8 +154,10 @@ publicadas después del release.
 | `httpx/openapi/openapitest` | `RoutesMatchSpec` (falla si una ruta del router no está en el spec o al revés, con `Prefix` e `Ignore`, y reporta `Ignore` obsoletos) y `SchemaMatchesType[T]` (las propiedades y los `required` de un schema contra los tags JSON de un tipo Go, structs embebidos incluidos). |
 | `auth` | El puerto `Authenticator`: `Authenticate(ctx, token string) (*Principal, error)`. Helpers de contexto (`WithPrincipal`/`FromContext`) y errores centinela tipados (`ErrUnauthenticated`, `ErrForbidden`, `ErrServiceUnavailable`) que distinguen 401/403/503. Recibe un token desnudo en lugar de una request: dónde vive la credencial en el cable de transmisión es una decisión de transporte, así que le corresponde a `httpx/middleware`, y un llamador que no tiene una request a mano — un worker que corre bajo una identidad de servicio, una CLI — igual puede resolver un principal. Solo importa `context` y `errors`. |
 | `auth/zitadel` | Adaptador de Zitadel (`Authenticator`) que envuelve el `authorization.Authorizer[*oauth.IntrospectionContext]` de `zitadel-go/v3` — ese tipo genérico nunca aparece fuera de este paquete. Prefiere el claim estándar de OIDC `preferred_username` por sobre el campo legado `Username`. Por defecto verifica el JWT localmente; con `Config.Introspection` consulta el endpoint de introspección de Zitadel para que un token revocado deje de valer antes de su `exp` (ver `docs/WIRING.md` §2). |
+| `auth/oidc` | Adaptador de cualquier proveedor OpenID Connect estándar (Google, Auth0, Keycloak, un Zitadel propio...) como `Authenticator`, sin SDK de un proveedor concreto. Descubre el emisor por su discovery document, verifica el JWT localmente con las JWKS en caché (se refrescan ante un `kid` desconocido; solo `RS256`, `ES256` o `PS256`; `iss`, `aud`, `exp`, `nbf` e `iat` con un minuto de tolerancia) y exige `Config.Audience`. Los roles salen del claim que indique `Config.RolesClaim`, con ruta de puntos (`roles`, `realm_access.roles`); vacío, sin roles. Un corte del emisor al refrescar las claves se reporta como `ErrServiceUnavailable`. Las llamadas al emisor están acotadas: timeout, respuestas de hasta 1 MiB, sin seguir redirecciones, y descargas de JWKS separadas al menos `Config.JWKSRefreshMinInterval` (30 s por defecto), de modo que tokens con `kid` desconocido o firma falsa no hacen que el servicio golpee al emisor en cada request. Sin introspección: para revocar antes del `exp`, usar `auth/zitadel` (ver `docs/WIRING.md` §2). |
 | `authz` | El puerto `Checker`: `IsAllowed(ctx, Principal, Resource, action) (bool, error)`. Un error no nulo significa que la decisión no pudo tomarse (mapearlo a 503); `false` significa una denegación genuina (mapearlo a 403). Sin más dependencia que la biblioteca estándar. |
 | `authz/cerbos` | Adaptador de Cerbos (`Checker`) vía el cliente gRPC de `cerbos-sdk-go`. Conecta por TLS por defecto; `Config.Plaintext` lo desactiva explícitamente (solo para un PDP local de desarrollo). Cada llamada al PDP (`IsAllowed`, `Ping`) se acota con `Config.CallTimeout` (por defecto `DefaultCallTimeout`, 2s). `Close()` es un no-op documentado — `cerbos.GRPCClient` en la v0.3.17 no expone ningún método `Close`, así que no hay nada que liberar. |
+| `authz/local` | `Checker` en el proceso, sin servicio externo: la política es un archivo YAML (`version: 1`, roles → tipo de recurso → acciones) validado con rigor al cargar (claves desconocidas, roles vacíos y entradas duplicadas fallan). Niega por defecto; un principal sin roles recibe 403, nunca 503. Inmutable tras cargarse, seguro para uso concurrente. Experimental; ver `docs/WIRING.md`. |
 | `otel` | Adaptador de OpenTelemetry. `Setup(ctx, Config)` instala un `TracerProvider` que exporta por OTLP/HTTP con muestreo `ParentBased(TraceIDRatioBased)` (10 % por defecto); sin `Endpoint` no instala nada. `Middleware` crea un span por request con `otelhttp`, nombrado según el patrón de ruta de chi; por defecto no adopta el `traceparent` del cliente (trace nuevo con un link), `WithTrustedPropagation` sí. `TraceIDs` es el `logger.TraceIDsFunc` para `logger.WithTraceIDs`; `SampledTraceIDs`, la variante para exemplars (`middleware.WithExemplars`, `postgres.Config.TraceIDs`). `Transport` encaja en el `WrapTransport` de los clientes salientes (propaga el trace, no el baggage) y `Notifier` envuelve un `notification.Notifier` con un span sin datos personales. No lee variables de entorno. Es el único paquete de la biblioteca que depende del SDK de OpenTelemetry — el CI lo verifica. |
 | `otel/otelpgx` | Tracer de pgx para `postgres.Config.Tracer`: un span por consulta, batch, `COPY FROM` y conexión, con el texto SQL y nunca los argumentos. |
 | `otel/otelriver` | Middleware de River para `worker.WithMiddleware`: un span al encolar y otro al trabajar, y propaga el `traceparent` en la metadata del job (`vogel_traceparent`), así el job queda en el trace del request que lo encoló. Es, junto a `worker`, el único paquete que depende de River. |
