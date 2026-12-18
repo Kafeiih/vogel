@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.30.1] — 2026-12-18
+
 ### Cambiado
 
 - **`create-vogel-app --auth oidc`: los `env.example` generados traen `OIDC_ROLES_CLAIM=roles` activo**, en vez de comentado. Sin ese valor el servicio no lee roles del token, así que todo usuario recibía 403 en las rutas con permisos. Un proveedor que publica los roles en otro claim (`realm_access.roles` en Keycloak, un claim con URL en Auth0) sigue necesitando ajustarlo. La salida con `--auth zitadel` no cambia.
