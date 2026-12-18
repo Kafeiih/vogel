@@ -258,6 +258,7 @@ func TestSignPDF_StatusMapping(t *testing.T) {
 		{"body status 401", 403, `{"status":401,"error":"El OTP ingresado no es válido"}`, []error{firmagob.ErrOTPInvalid, firmagob.ErrRejected}, nil},
 		{"429", 429, `{"status":429,"error":"Ha excedido el número máximo de intentos de OTP. Intente mas tarde"}`, []error{firmagob.ErrOTPLocked, firmagob.ErrRejected}, []error{firmagob.ErrOTPInvalid}},
 		{"500", 500, `{"status":500,"error":"boom"}`, []error{firmagob.ErrUnavailable}, []error{firmagob.ErrRejected}},
+		{"503 relaying body status 401", 503, `{"status":401,"error":"upstream"}`, []error{firmagob.ErrUnavailable}, []error{firmagob.ErrOTPInvalid, firmagob.ErrRejected}},
 		{"502", 502, `bad gateway`, []error{firmagob.ErrUnavailable}, nil},
 		{"503", 503, ``, []error{firmagob.ErrUnavailable}, nil},
 		{"504", 504, ``, []error{firmagob.ErrUnavailable}, nil},
@@ -439,4 +440,34 @@ func TestSignPDF_ErrorTextScrubsAPIKeyAndTokenSegments(t *testing.T) {
 	assert.NotContains(t, err.Error(), testKey)
 	assert.NotContains(t, err.Error(), parts[1])
 	assert.NotContains(t, err.Error(), parts[2])
+}
+
+func TestSignPDF_BodyReadFailureAfter200IsOutcomeUnknown(t *testing.T) {
+	c, _ := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Length", "100000")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"files":[{"content":"`)
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}), nil)
+	_, err := c.SignPDF(context.Background(), []byte("pdf"), validReq())
+	require.ErrorIs(t, err, firmagob.ErrInvalidResponse)
+	assert.NotErrorIs(t, err, firmagob.ErrUnavailable, "FirmaGob already answered 200: a retry could sign twice")
+}
+
+func TestNew_RefusesPlainHTTPExceptLoopback(t *testing.T) {
+	base := firmagob.Config{APITokenKey: testKey, Secret: testSecret, Entity: testEntity}
+	for _, u := range []string{"http://api.firma.digital.gob.cl", "http://10.0.0.5:8080"} {
+		cfg := base
+		cfg.BaseURL = u
+		_, err := firmagob.New(cfg)
+		require.ErrorIs(t, err, firmagob.ErrInvalidConfig, u)
+	}
+	for _, u := range []string{"http://127.0.0.1:9", "http://localhost:9", "http://[::1]:9", firmagob.TestURL} {
+		cfg := base
+		cfg.BaseURL = u
+		_, err := firmagob.New(cfg)
+		require.NoError(t, err, u)
+	}
 }

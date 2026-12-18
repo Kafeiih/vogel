@@ -34,6 +34,9 @@ var (
 	ErrOTPLocked = errors.New("firmagob: too many OTP attempts")
 	// ErrUnavailable reports a transient failure: 500, 502, 503, 504, a
 	// transport error or a timeout. A retry may succeed (with a fresh OTP).
+	// It does not prove nothing was signed: a timeout or a gateway 504 after
+	// the request was sent may follow a signature FirmaGob already made, so
+	// a retry in firma atendida can cost the holder another OTP.
 	ErrUnavailable = errors.New("firmagob: service unavailable")
 	// ErrUnexpectedStatus reports any other HTTP status. It is not
 	// classified as permanent or transient.
@@ -99,6 +102,11 @@ func statusError(resp *http.Response, sc scrubber) error {
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests:
 		errs = []error{ErrOTPLocked, ErrRejected}
+	case resp.StatusCode == http.StatusInternalServerError, resp.StatusCode == http.StatusBadGateway,
+		resp.StatusCode == http.StatusServiceUnavailable, resp.StatusCode == http.StatusGatewayTimeout:
+		// Checked before the body status: a gateway relaying an upstream
+		// body must not turn a transient failure into an OTP rejection.
+		errs = []error{ErrUnavailable}
 	case resp.StatusCode == http.StatusPreconditionFailed || body.Status == http.StatusUnauthorized:
 		errs = []error{ErrOTPInvalid, ErrRejected}
 	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusNotFound:
@@ -106,9 +114,6 @@ func statusError(resp *http.Response, sc scrubber) error {
 		if strings.Contains(strings.ToLower(text), "otp") {
 			errs = []error{ErrOTPInvalid, ErrRejected}
 		}
-	case resp.StatusCode == http.StatusInternalServerError, resp.StatusCode == http.StatusBadGateway,
-		resp.StatusCode == http.StatusServiceUnavailable, resp.StatusCode == http.StatusGatewayTimeout:
-		errs = []error{ErrUnavailable}
 	default:
 		errs = []error{ErrUnexpectedStatus}
 	}

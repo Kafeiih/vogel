@@ -45,6 +45,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -195,6 +196,11 @@ func New(cfg Config) (*Client, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("%w: base url %q must be an absolute http(s) url", ErrInvalidConfig, cfg.BaseURL)
 	}
+	// The request carries the JWT, api_token_key, the PDF and the OTP:
+	// plain http is accepted only for a loopback host (a local test double).
+	if u.Scheme == "http" && !isLoopback(u.Hostname()) {
+		return nil, fmt.Errorf("%w: base url %q must use https", ErrInvalidConfig, cfg.BaseURL)
+	}
 	for _, f := range []struct{ name, v string }{
 		{"APITokenKey", cfg.APITokenKey}, {"Secret", cfg.Secret}, {"Entity", cfg.Entity},
 	} {
@@ -339,7 +345,9 @@ func (c *Client) SignPDF(ctx context.Context, pdf []byte, req Request) ([]byte, 
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBytes+1))
 	if err != nil {
-		return nil, &classified{msg: "firmagob: read response: " + sc.scrub(err.Error()), errs: []error{ErrUnavailable, err}}
+		// FirmaGob already answered 200, so it has probably signed and spent
+		// the OTP: the outcome is unknown, never transient.
+		return nil, &classified{msg: "firmagob: read response: " + sc.scrub(err.Error()), errs: []error{ErrInvalidResponse, err}}
 	}
 	if int64(len(body)) > c.maxBytes {
 		return nil, fmt.Errorf("%w (%d bytes)", ErrResponseTooLarge, c.maxBytes)
@@ -429,4 +437,13 @@ func parseSigned(body []byte, sentChecksum string, sc scrubber) ([]byte, error) 
 		return nil, fmt.Errorf("%w: signed content is not valid base64", ErrInvalidResponse)
 	}
 	return out, nil
+}
+
+// isLoopback reports whether host is localhost or a loopback IP.
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
