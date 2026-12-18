@@ -26,7 +26,7 @@ entrada, una dependencia externa o un dato personal nuevo.
 
 ```text
                  LC1                          LC2
- Cliente  ──HTTPS──▶  Servicio consumidor  ──TLS──▶  Zitadel   (identidad)
+ Cliente  ──HTTPS──▶  Servicio consumidor  ──TLS──▶  Zitadel u otro proveedor OIDC (identidad)
  (navegador,          (API con vogel:      ──gRPC─▶  Cerbos    (autorización)
   app, otro            httpx, request,     ──TLS──▶  PostgreSQL (datos, audit_log,
   servicio)            auth, authz,                              River, workflow)
@@ -97,6 +97,7 @@ datos a ningún tercero por su cuenta: solo a los que el consumidor configura.
 | `Recovery` | El pánico se registra con stack en el servidor; el cliente recibe un 500 genérico | — |
 | `SecurityHeaders` | `nosniff`, `X-Frame-Options: DENY`, CSP `default-src 'none'`, HSTS 2 años, `Referrer-Policy`, `Permissions-Policy`, COOP y CORP `same-origin`, `Cache-Control: private, no-store` | Relajar solo en las rutas que lo necesiten (p. ej. Swagger) |
 | `Authenticate` + `auth/zitadel` | Valida firma, emisor, audiencia y expiración (JWT local) o introspección RFC 7662 opcional; fallo del IdP es 503, nunca acceso | Elegir modo; configurar `ClientID` y audiencia; limitar tasa delante |
+| `Authenticate` + `auth/oidc` | Con cualquier proveedor OIDC: valida firma (RS256, ES256, PS256), emisor exacto, audiencia, `exp`, `nbf` e `iat` (JWT local, sin introspección); fallo al descargar las claves es 503, nunca acceso; descargas de JWKS espaciadas (30 s por defecto), respuestas de a lo sumo 1 MiB, sin redirecciones; emisor `http://` solo en loopback | Configurar `Issuer`, `Audience` y `RolesClaim`; limitar tasa delante |
 | `RequirePermission` + `authz/cerbos` | Sin principal es 401; denegado es 403; error de Cerbos es 503 (falla cerrado); TLS por defecto | Proteger **cada** ruta; escribir las políticas |
 | `RequireAccess` + `access.Guard` | Chequeo por instancia (dueño, atributos) además del rol | Llamar `guard.Check` de nuevo cuando la decisión depende de la fila cargada |
 | `RateLimitJSON` | Respuesta 429 uniforme | Montar el limitador (p. ej. `httprate` por IP real y por usuario) |
@@ -117,7 +118,8 @@ datos a ningún tercero por su cuenta: solo a los que el consumidor configura.
 | Caso | Control o riesgo aceptado |
 |---|---|
 | Token robado reutilizado tras cerrar la sesión | Modo introspección: rechazado tras a lo sumo `CacheTTL` (30 s por defecto). Modo JWT local: **aceptado hasta su `exp`** (ver §7) |
-| Token con otra audiencia o emisor | Rechazado por la validación de `auth/zitadel` |
+| Token con otra audiencia o emisor | Rechazado por la validación de `auth/zitadel` o `auth/oidc` |
+| Inundación de tokens con `kid` desconocido o firma falsa contra `auth/oidc` | A lo sumo una descarga de JWKS por intervalo (`JWKSRefreshMinInterval`); el resto se rechaza sin llamar al proveedor. Riesgo aceptado: durante una inundación, una clave rotada por el proveedor puede tardar hasta un intervalo en aceptarse |
 | Inundación de tokens aleatorios contra la introspección | Las fallas no se cachean: cada token desconocido es una llamada a Zitadel. Mitigación: rate limit delante (tarea del consumidor) |
 | Ruta nueva sin autorización | `examples/api` tiene un test que recorre el router y falla si una ruta `/api/` no pasa por `RequirePermission` o `RequireAccess`; la plantilla de PR lo pregunta |
 | Acceso a un recurso ajeno con un ID válido (IDOR) | `access.Guard` por instancia; el consumidor debe usarlo en rutas con ID |
