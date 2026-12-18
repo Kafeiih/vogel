@@ -83,8 +83,10 @@ const (
 	// mayor a 30 minutos").
 	MaxTokenTTL = 30 * time.Minute
 	// MaxRequestBytes is FirmaGob's request limit ("5 MB"); the marshaled
-	// JSON body is checked against it before sending.
-	MaxRequestBytes = 5 << 20
+	// JSON body is checked against it before sending. The manual does not
+	// say whether MB means 10^6 or 2^20 bytes, so the smaller reading is
+	// used: a body FirmaGob would refuse is never sent.
+	MaxRequestBytes = 5_000_000
 
 	errorTextLimit   = 512
 	errorBodyLimit   = 64 << 10
@@ -350,7 +352,12 @@ func (c *Client) SignPDF(ctx context.Context, pdf []byte, req Request) ([]byte, 
 		return nil, &classified{msg: "firmagob: read response: " + sc.scrub(err.Error()), errs: []error{ErrInvalidResponse, err}}
 	}
 	if int64(len(body)) > c.maxBytes {
-		return nil, fmt.Errorf("%w (%d bytes)", ErrResponseTooLarge, c.maxBytes)
+		// As with a failed read, FirmaGob already answered 200: the document
+		// may be signed and the OTP spent, so the outcome is unknown.
+		return nil, &classified{
+			msg:  fmt.Sprintf("firmagob: response exceeds the configured size limit (%d bytes)", c.maxBytes),
+			errs: []error{ErrResponseTooLarge, ErrInvalidResponse},
+		}
 	}
 	return parseSigned(body, checksum, sc)
 }

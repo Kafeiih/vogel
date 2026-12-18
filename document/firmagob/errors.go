@@ -18,8 +18,10 @@ var (
 	// ErrInvalidInput reports a Request or PDF refused before sending (RUN
 	// with dots or dash, missing purpose, malformed OTP...).
 	ErrInvalidInput = errors.New("firmagob: invalid input")
-	// ErrRequestTooLarge reports a request over FirmaGob's 5 MB limit; it is
-	// refused without calling the server. A smaller PDF is needed.
+	// ErrRequestTooLarge reports a request over FirmaGob's 5 MB limit. It is
+	// refused without calling the server when the body exceeds
+	// MaxRequestBytes, and also matches a 413 answer from FirmaGob, which
+	// then wraps ErrRejected too. A smaller PDF is needed.
 	ErrRequestTooLarge = errors.New("firmagob: request exceeds FirmaGob's 5 MB limit")
 	// ErrRejected is wrapped by every error where FirmaGob refused the
 	// request and sending it again unchanged cannot help (400, 404, an OTP
@@ -47,7 +49,8 @@ var (
 	// been signed, so the caller decides (and an OTP is already spent).
 	ErrInvalidResponse = errors.New("firmagob: invalid response")
 	// ErrResponseTooLarge reports a response over Config.MaxResponseBytes;
-	// the body is discarded.
+	// the body is discarded. It always comes with ErrInvalidResponse, since
+	// FirmaGob answered 200 and may already have signed.
 	ErrResponseTooLarge = errors.New("firmagob: response exceeds the configured size limit")
 )
 
@@ -100,6 +103,8 @@ func statusError(resp *http.Response, sc scrubber) error {
 
 	var errs []error
 	switch {
+	case resp.StatusCode == http.StatusRequestEntityTooLarge:
+		errs = []error{ErrRequestTooLarge, ErrRejected}
 	case resp.StatusCode == http.StatusTooManyRequests:
 		errs = []error{ErrOTPLocked, ErrRejected}
 	case resp.StatusCode == http.StatusInternalServerError, resp.StatusCode == http.StatusBadGateway,

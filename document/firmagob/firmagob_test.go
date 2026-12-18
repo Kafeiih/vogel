@@ -243,6 +243,16 @@ func TestSignPDF_RequestOverFiveMBRefusedWithoutCall(t *testing.T) {
 	assert.False(t, called)
 }
 
+func TestSignPDF_RequestOverFiveMillionBytesRefusedWithoutCall(t *testing.T) {
+	// "5 MB" is read as 5,000,000 bytes: a body between that and 5 MiB must
+	// not be sent on the chance that FirmaGob counts in mebibytes.
+	called := false
+	c, _ := newClient(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }), nil)
+	_, err := c.SignPDF(context.Background(), bytes.Repeat([]byte("a"), 3_825_000), validReq()) // base64 5,100,000 bytes
+	require.ErrorIs(t, err, firmagob.ErrRequestTooLarge)
+	assert.False(t, called)
+}
+
 func TestSignPDF_StatusMapping(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -262,6 +272,7 @@ func TestSignPDF_StatusMapping(t *testing.T) {
 		{"502", 502, `bad gateway`, []error{firmagob.ErrUnavailable}, nil},
 		{"503", 503, ``, []error{firmagob.ErrUnavailable}, nil},
 		{"504", 504, ``, []error{firmagob.ErrUnavailable}, nil},
+		{"413", 413, `Request Entity Too Large`, []error{firmagob.ErrRequestTooLarge, firmagob.ErrRejected}, []error{firmagob.ErrUnavailable, firmagob.ErrUnexpectedStatus}},
 		{"418", 418, `teapot`, []error{firmagob.ErrUnexpectedStatus}, []error{firmagob.ErrRejected, firmagob.ErrUnavailable}},
 		{"202", 202, `{}`, []error{firmagob.ErrUnexpectedStatus}, []error{firmagob.ErrUnavailable}},
 	}
@@ -358,6 +369,8 @@ func TestSignPDF_OversizedResponse(t *testing.T) {
 		func(cfg *firmagob.Config) { cfg.MaxResponseBytes = 1024 })
 	_, err := c.SignPDF(context.Background(), []byte("pdf"), validReq())
 	require.ErrorIs(t, err, firmagob.ErrResponseTooLarge)
+	assert.ErrorIs(t, err, firmagob.ErrInvalidResponse, "FirmaGob already answered 200: whether it signed is unknown")
+	assert.NotErrorIs(t, err, firmagob.ErrUnavailable)
 }
 
 func TestSignPDF_TimeoutAndCancelAreUnavailable(t *testing.T) {
