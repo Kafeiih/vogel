@@ -274,6 +274,48 @@ authn, err := oidc.New(ctx, oidc.Config{
   emisor; `WrapTransport` permite trazarlos. `http://` solo se acepta para
   `localhost`.
 
+### Sin servicio externo: `authz/local`
+
+`authz/local` implementa `authz.Checker` dentro del proceso, para proyectos que
+no justifican un PDP aparte. La política es un archivo YAML en el repositorio
+del servicio; se carga una vez al arrancar y no cambia después:
+
+```yaml
+version: 1
+roles:
+  admin:
+    "audit:entry": [list, view]
+  auditor:
+    "audit:entry": [view]
+```
+
+```go
+checker, err := local.Load("authz-policy.yaml") // o local.Parse(embebido)
+if err != nil {
+	return fmt.Errorf("authorization policy: %w", err) // el arranque falla cerrado
+}
+```
+
+- **Semántica:** niega por defecto. Se permite una acción solo si algún rol del
+  principal la lista para ese tipo de recurso; los nombres son exactos y
+  distinguen mayúsculas, sin comodines. Un principal sin roles, o un recurso o
+  acción desconocidos, dan `false` (403 en `RequirePermission`); `IsAllowed` no
+  devuelve error, así que nunca produce un 503. El ID del principal, los
+  atributos y el ID del recurso no intervienen: las reglas por instancia van en
+  `access.Guard`.
+- **Validación al cargar:** versión distinta de `1`, claves desconocidas, roles
+  o recursos vacíos, acciones vacías o repetidas, y claves duplicadas fallan con
+  un error que nombra el archivo. Un archivo vacío también falla.
+- **Concurrencia:** el `Checker` es inmutable tras cargarse; se puede usar desde
+  cualquier número de goroutines sin bloqueo.
+- **Pruebas:** `Rules()` devuelve una copia (recurso → acción → roles
+  ordenados), útil para afirmar en un test que la política coincide con la
+  tabla de rutas.
+- **`create-vogel-app --authz local`:** el proyecto generado embebe
+  `cmd/api/authz-policy.yaml` en el binario, sin variables de entorno de
+  autorización ni archivos que desplegar, y lleva un test que compara esa
+  política con la matriz de roles de las rutas.
+
 ### Revocación de tokens: introspección opcional en `auth/zitadel`
 
 Por defecto `auth/zitadel` verifica el access token localmente (firma con el

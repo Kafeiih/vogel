@@ -104,6 +104,7 @@ Solo el bloque del Postgres empaquetado lo pone en `false`.
 solo se sirve con `SWAGGER_ENABLED=true`, que `deploy/.env` no debe definir; con
 `APP_ENV=production` esa combinacion hace fallar el arranque.
 
+<!-- vogel:component authzcerbos begin -->
 **Cerbos:** `CERBOS_HOST` y `CERBOS_PLAINTEXT` son obligatorias en
 `deploy/.env` y van siempre de a pares: sin cualquiera de las dos,
 `docker compose` no arranca. Un PDP en otro host se usa con su host y
@@ -111,6 +112,7 @@ solo se sirve con `SWAGGER_ENABLED=true`, que `deploy/.env` no debe definir; con
 fallar el arranque del `api` con un error que nombra el modo. Un PDP sin
 politicas reporta sano y niega todo: despues de cada despliegue de politicas,
 verifique que el PDP las cargo.
+<!-- vogel:component authzcerbos end -->
 <!-- vogel:component cerbos begin -->
 
 El servicio `cerbos` corre la imagen del PDP con las politicas de
@@ -690,7 +692,9 @@ exposicion y, como minimo, una vez al año.
 <!-- vogel:component zitadel begin -->
 | Zitadel (clave o secreto de la aplicacion API, si se usa introspeccion) | Crear una clave nueva en la consola de Zitadel (aplicacion API → Keys), desplegarla, reiniciar `api` (y `worker`, si existe) y recien entonces borrar la vieja. `ZITADEL_CLIENT_ID` no es secreto | Las requests autenticadas responden 200; el log no muestra `initializing zitadel` |
 <!-- vogel:component zitadel end -->
+<!-- vogel:component authzcerbos begin -->
 | Cerbos (certificado TLS del PDP) | Renovar el certificado en el PDP; si es de una CA propia, desplegar primero la CA nueva en los clientes | Las rutas con `RequirePermission` responden 200 o 403, no 503 |
+<!-- vogel:component authzcerbos end -->
 
 <!-- vogel:component storage begin -->
 

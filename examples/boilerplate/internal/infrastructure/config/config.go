@@ -500,6 +500,7 @@ func parseProfileHolders(errs *config.Errors, raw string) []ProfileHolder {
 }
 
 // vogel:component bpms end
+// vogel:component authzcerbos begin
 func parseCerbosConfig(errs *config.Errors) cerbos.Config {
 	if _, ok := os.LookupEnv("CERBOS_TLS"); ok {
 		errs.Addf("CERBOS_TLS is no longer read: remove it and set CERBOS_PLAINTEXT=true only if the Cerbos PDP listens without TLS (TLS is the default)")
@@ -510,6 +511,7 @@ func parseCerbosConfig(errs *config.Errors) cerbos.Config {
 	}
 }
 
+// vogel:component authzcerbos end
 // vogel:component notification begin
 func parseNotificationConfig() NotificationConfig {
 	smtpPort := 587

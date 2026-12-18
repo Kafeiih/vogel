@@ -29,6 +29,9 @@ type Manifest struct {
 	// AuthAdapters describes how to turn the default (Zitadel) boilerplate
 	// into another auth adapter, keyed by adapter name; see AuthAdapter.
 	AuthAdapters map[string]AuthAdapter `json:"authAdapters"`
+	// AuthzAdapters is the same for the authorization adapter (the default
+	// is Cerbos), keyed by adapter name.
+	AuthzAdapters map[string]AuthAdapter `json:"authzAdapters"`
 }
 
 // AuthAdapter rewrites the boilerplate for an auth adapter other than the
@@ -37,11 +40,22 @@ type Manifest struct {
 // With another adapter those blocks are deleted, every `vogel:slot` line is
 // replaced by the snippet file named in Slots, and Replacements run after the
 // manifest's own.
+//
+// AuthzAdapters use the same structure.
 type AuthAdapter struct {
 	// Slots maps a slot name to a snippet file, relative to the boilerplate
-	// root. Snippets are read before .vogel is removed.
-	Slots        map[string]string `json:"slots"`
-	Replacements []Replacement     `json:"replacements"`
+	// root. Snippets are read before .vogel is removed. Slot names are
+	// shared by every adapter of the manifest: two adapters may not define
+	// the same one.
+	Slots map[string]string `json:"slots"`
+	// Files maps a path to create in the project to the file, relative to the
+	// boilerplate root, that holds its content (markers in it are processed
+	// like in any other file). The path must not exist already.
+	Files map[string]string `json:"files"`
+	// Remove lists paths the adapter deletes from the project. Each must
+	// exist.
+	Remove       []string      `json:"remove"`
+	Replacements []Replacement `json:"replacements"`
 }
 
 // Component is an optional part of the boilerplate.
@@ -126,7 +140,10 @@ func (m *Manifest) validate() error {
 			return fmt.Errorf("alwaysRemove: %w", err)
 		}
 	}
-	if err := m.validateAuthAdapters(); err != nil {
+	if err := m.validateAdapters("auth", AuthAdapters, m.AuthAdapters, AuthZitadel, ""); err != nil {
+		return err
+	}
+	if err := m.validateAdapters("authz", AuthzAdapters, m.AuthzAdapters, AuthzCerbos, authzMarkerPrefix); err != nil {
 		return err
 	}
 	for i, r := range m.Replacements {
@@ -143,31 +160,46 @@ func (m *Manifest) validate() error {
 	return nil
 }
 
-func (m *Manifest) validateAuthAdapters() error {
+func (m *Manifest) validateAdapters(kind string, known []string, adapters map[string]AuthAdapter, def, markerPrefix string) error {
 	for _, c := range m.Components {
-		if slices.Contains(AuthAdapters, c.Name) {
-			return fmt.Errorf("component name %q is reserved for an auth adapter", c.Name)
+		for _, name := range known {
+			if c.Name == markerPrefix+name {
+				return fmt.Errorf("component name %q is reserved for an %s adapter", c.Name, kind)
+			}
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(m.AuthAdapters)) {
-		a := m.AuthAdapters[name]
+	for _, name := range slices.Sorted(maps.Keys(adapters)) {
+		a := adapters[name]
 		if !componentRe.MatchString(name) {
-			return fmt.Errorf("invalid auth adapter name %q: want ^[a-z]+$", name)
+			return fmt.Errorf("invalid %s adapter name %q: want ^[a-z]+$", kind, name)
 		}
-		if name == AuthZitadel {
-			return fmt.Errorf("auth adapter %q: %q is the default adapter and is the boilerplate itself", name, AuthZitadel)
+		if name == def {
+			return fmt.Errorf("%s adapter %q: %q is the default adapter and is the boilerplate itself", kind, name, def)
 		}
 		for _, slot := range slices.Sorted(maps.Keys(a.Slots)) {
 			if !slotNameRe.MatchString(slot) {
-				return fmt.Errorf("auth adapter %q: invalid slot name %q: want ^[a-z][a-z0-9-]*$", name, slot)
+				return fmt.Errorf("%s adapter %q: invalid slot name %q: want ^[a-z][a-z0-9-]*$", kind, name, slot)
 			}
 			if err := checkRelPath(a.Slots[slot]); err != nil {
-				return fmt.Errorf("auth adapter %q: slot %q: %w", name, slot, err)
+				return fmt.Errorf("%s adapter %q: slot %q: %w", kind, name, slot, err)
+			}
+		}
+		for _, dest := range slices.Sorted(maps.Keys(a.Files)) {
+			if err := checkRelPath(dest); err != nil {
+				return fmt.Errorf("%s adapter %q: file: %w", kind, name, err)
+			}
+			if err := checkRelPath(a.Files[dest]); err != nil {
+				return fmt.Errorf("%s adapter %q: file %q: %w", kind, name, dest, err)
+			}
+		}
+		for _, p := range a.Remove {
+			if err := checkRelPath(p); err != nil {
+				return fmt.Errorf("%s adapter %q: remove: %w", kind, name, err)
 			}
 		}
 		for i, r := range a.Replacements {
 			if err := r.validate(); err != nil {
-				return fmt.Errorf("auth adapter %q: replacements[%d]: %w", name, i, err)
+				return fmt.Errorf("%s adapter %q: replacements[%d]: %w", kind, name, i, err)
 			}
 		}
 	}

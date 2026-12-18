@@ -17,6 +17,12 @@ Todos los cambios relevantes de `vogel`. El formato sigue
   - **Dependencia nueva:** `github.com/coreos/go-oidc/v3`, que ya usa `go-jose/v4`, presente en el módulo.
   - **Estabilidad:** experimental (`docs/STABILITY.md`).
 - **`create-vogel-app --auth zitadel|oidc` elige el adaptador de autenticación del servicio generado.** Con `oidc` el proyecto usa `auth/oidc` y su configuración pasa a `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_ROLES_CLAIM` y `OIDC_HTTP_TIMEOUT`; el código, los `env.example`, el README y la documentación generados no mencionan a Zitadel. Sin el flag, o con `--auth zitadel`, la salida es idéntica a la de antes. Requiere el boilerplate de esta versión: con `--version` anterior falla con un error de uso.
+- **`authz/local`: `authz.Checker` en el proceso, sin Cerbos ni otro servicio.** La política es un archivo YAML (`version: 1`, roles → tipo de recurso → acciones) que se carga al arrancar.
+  - **Semántica:** niega por defecto, coincidencia exacta, sin comodines; un principal sin roles recibe `false` (403 en `RequirePermission`), nunca un error (503). Inmutable tras cargarse y seguro para uso concurrente; `Rules()` devuelve una copia para comparar la política con la tabla de rutas.
+  - **Validación estricta:** versión desconocida, claves desconocidas, roles vacíos, recursos sin acciones, acciones vacías y entradas duplicadas hacen fallar la carga, con un error que nombra el archivo.
+  - **Dependencia:** `go.yaml.in/yaml/v3`, ya presente en el módulo.
+  - **Estabilidad:** experimental (`docs/STABILITY.md`).
+- **`create-vogel-app --authz cerbos|local` elige el adaptador de autorización del servicio generado.** Con `local` el proyecto usa `authz/local` con la política en `cmd/api/authz-policy.yaml` (embebida en el binario, equivalente a las políticas de Cerbos del boilerplate, bpms incluido) y no lleva el directorio `cerbos/`, el servicio, la imagen, las variables `CERBOS_*` ni los jobs de CI de Cerbos; el arranque ya no consulta a un PDP. `--authz local` quita el componente `cerbos` y es incompatible con `--with cerbos`. El valor por defecto es `cerbos` y su salida no cambia. `check-generated.sh` construye y prueba cuatro combinaciones nuevas con `--authz local` y falla ante cualquier mención de Cerbos.
 
 ## [0.29.0] — 2026-12-14
 

@@ -50,6 +50,11 @@ type Options struct {
 	// default, also used when empty) or AuthOIDC. It is not an optional
 	// component: it does not appear in Result.Kept or Result.Removed.
 	Auth string
+	// Authz is the authorization adapter: AuthzCerbos (the default, also
+	// used when empty) or AuthzLocal, which needs the cerbos component
+	// deselected (the caller passes --without cerbos) and drops every
+	// trace of Cerbos.
+	Authz string
 
 	SkipTidy   bool // do not run go mod tidy
 	SkipChecks bool // do not run the gofmt check
@@ -149,6 +154,9 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 
 func (o *Options) validate() error {
 	if err := ValidateAuth(o.Auth); err != nil {
+		return &UsageError{Err: err}
+	}
+	if err := ValidateAuthz(o.Authz); err != nil {
 		return &UsageError{Err: err}
 	}
 	if err := ValidateName(o.Name); err != nil {
@@ -255,7 +263,10 @@ func (o *Options) render(ctx context.Context, dir string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	auth, err := loadAuthAdapter(dir, m, o.Auth)
+	if o.Authz == AuthzLocal && sel.Selected["cerbos"] {
+		return nil, usageErrorf("--authz local cannot keep the cerbos component (the bundled Cerbos PDP); drop --with cerbos")
+	}
+	adapters, err := loadAdapters(dir, m, o.Auth, o.Authz)
 	if err != nil {
 		return nil, err
 	}
@@ -263,14 +274,23 @@ func (o *Options) render(ctx context.Context, dir string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	adapterRemoved, err := adapters.removeFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	removed = append(removed, adapterRemoved...)
+	if err := adapters.writeFiles(dir); err != nil {
+		return nil, err
+	}
 	values := Derive(o.Name, o.Owner, o.Module)
+	values.Auth, values.Authz = adapters.auth, adapters.authz
 	if err := applyReplacements(dir, m.Replacements, values, removed); err != nil {
 		return nil, err
 	}
-	if err := applyReplacements(dir, auth.replacements, values, removed); err != nil {
+	if err := applyReplacements(dir, adapters.replacements, values, removed); err != nil {
 		return nil, err
 	}
-	if err := rewriteFiles(dir, m, auth.markerSelection(sel), auth.slots, o.Module); err != nil {
+	if err := rewriteFiles(dir, m, adapters.markerSelection(sel), adapters.slots, o.Module); err != nil {
 		return nil, err
 	}
 
@@ -400,6 +420,12 @@ func rewriteFiles(dir string, m *Manifest, selected map[string]bool, slots map[s
 			}
 			return err
 		}
+		if strings.HasSuffix(rel, ".go") {
+			// A marker block at the end of a file leaves the blank line that
+			// separated it from the code above (gofmt wants one before a
+			// comment that follows a declaration); a file must not end with it.
+			out = trimTrailingBlankLines(out)
+		}
 		if base := path.Base(rel); base == "go.mod" || strings.HasSuffix(base, ".go") || strings.HasSuffix(base, ".md") {
 			out = bytes.ReplaceAll(out, oldModule, newModule)
 		}
@@ -408,6 +434,15 @@ func rewriteFiles(dir string, m *Manifest, selected map[string]bool, slots map[s
 		}
 		return writeKeepingMode(p, out)
 	})
+}
+
+// trimTrailingBlankLines drops blank lines at the end of content, keeping the
+// final newline. Content that does not end in a blank line is returned as is.
+func trimTrailingBlankLines(content []byte) []byte {
+	for bytes.HasSuffix(content, []byte("\n\n")) {
+		content = content[:len(content)-1]
+	}
+	return content
 }
 
 func isBinary(content []byte) bool {

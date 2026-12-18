@@ -61,6 +61,16 @@ mencionan a Zitadel. Sin el flag (o con `--auth zitadel`) la salida es la
 misma de siempre. `--auth oidc` requiere una versión de vogel que traiga
 `auth/oidc` (posterior a `v0.29.0`).
 
+La autorización usa por defecto un PDP de Cerbos. Con `--authz local` el
+proyecto usa `authz/local` en su lugar: un `authz.Checker` en el proceso, con
+la política (roles → recursos → acciones) en `cmd/api/authz-policy.yaml`,
+embebida en el binario y revisada en código. El proyecto no lleva el directorio
+`cerbos/`, ni el servicio, la imagen, las variables `CERBOS_*` o los jobs de CI
+de Cerbos, y el componente `cerbos` se quita solo: `--authz local --with
+cerbos` es un error. Sin el flag (o con `--authz cerbos`) la salida es la de
+siempre. `--authz local` requiere una versión de vogel que traiga
+`authz/local` (posterior a `v0.29.0`).
+
 ### Dentro de un monorepo
 
 Con `--subdir <ruta>` el servicio se genera como una parte de un repositorio
@@ -147,6 +157,7 @@ publicadas después del release.
 | `auth/oidc` | Adaptador de cualquier proveedor OpenID Connect estándar (Google, Auth0, Keycloak, un Zitadel propio...) como `Authenticator`, sin SDK de un proveedor concreto. Descubre el emisor por su discovery document, verifica el JWT localmente con las JWKS en caché (se refrescan ante un `kid` desconocido; solo `RS256`, `ES256` o `PS256`; `iss`, `aud`, `exp`, `nbf` e `iat` con un minuto de tolerancia) y exige `Config.Audience`. Los roles salen del claim que indique `Config.RolesClaim`, con ruta de puntos (`roles`, `realm_access.roles`); vacío, sin roles. Un corte del emisor al refrescar las claves se reporta como `ErrServiceUnavailable`. Las llamadas al emisor están acotadas: timeout, respuestas de hasta 1 MiB, sin seguir redirecciones, y descargas de JWKS separadas al menos `Config.JWKSRefreshMinInterval` (30 s por defecto), de modo que tokens con `kid` desconocido o firma falsa no hacen que el servicio golpee al emisor en cada request. Sin introspección: para revocar antes del `exp`, usar `auth/zitadel` (ver `docs/WIRING.md` §2). |
 | `authz` | El puerto `Checker`: `IsAllowed(ctx, Principal, Resource, action) (bool, error)`. Un error no nulo significa que la decisión no pudo tomarse (mapearlo a 503); `false` significa una denegación genuina (mapearlo a 403). Sin más dependencia que la biblioteca estándar. |
 | `authz/cerbos` | Adaptador de Cerbos (`Checker`) vía el cliente gRPC de `cerbos-sdk-go`. Conecta por TLS por defecto; `Config.Plaintext` lo desactiva explícitamente (solo para un PDP local de desarrollo). Cada llamada al PDP (`IsAllowed`, `Ping`) se acota con `Config.CallTimeout` (por defecto `DefaultCallTimeout`, 2s). `Close()` es un no-op documentado — `cerbos.GRPCClient` en la v0.3.17 no expone ningún método `Close`, así que no hay nada que liberar. |
+| `authz/local` | `Checker` en el proceso, sin servicio externo: la política es un archivo YAML (`version: 1`, roles → tipo de recurso → acciones) validado con rigor al cargar (claves desconocidas, roles vacíos y entradas duplicadas fallan). Niega por defecto; un principal sin roles recibe 403, nunca 503. Inmutable tras cargarse, seguro para uso concurrente. Experimental; ver `docs/WIRING.md`. |
 | `otel` | Adaptador de OpenTelemetry. `Setup(ctx, Config)` instala un `TracerProvider` que exporta por OTLP/HTTP con muestreo `ParentBased(TraceIDRatioBased)` (10 % por defecto); sin `Endpoint` no instala nada. `Middleware` crea un span por request con `otelhttp`, nombrado según el patrón de ruta de chi; por defecto no adopta el `traceparent` del cliente (trace nuevo con un link), `WithTrustedPropagation` sí. `TraceIDs` es el `logger.TraceIDsFunc` para `logger.WithTraceIDs`; `SampledTraceIDs`, la variante para exemplars (`middleware.WithExemplars`, `postgres.Config.TraceIDs`). `Transport` encaja en el `WrapTransport` de los clientes salientes (propaga el trace, no el baggage) y `Notifier` envuelve un `notification.Notifier` con un span sin datos personales. No lee variables de entorno. Es el único paquete de la biblioteca que depende del SDK de OpenTelemetry — el CI lo verifica. |
 | `otel/otelpgx` | Tracer de pgx para `postgres.Config.Tracer`: un span por consulta, batch, `COPY FROM` y conexión, con el texto SQL y nunca los argumentos. |
 | `otel/otelriver` | Middleware de River para `worker.WithMiddleware`: un span al encolar y otro al trabajar, y propaga el `traceparent` en la metadata del job (`vogel_traceparent`), así el job queda en el trace del request que lo encoló. Es, junto a `worker`, el único paquete que depende de River. |

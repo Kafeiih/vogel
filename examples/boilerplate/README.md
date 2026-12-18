@@ -160,6 +160,7 @@ valor inválido o una combinación incoherente, nombrando la variable):
 <!-- vogel:component zitadel end -->
 <!-- vogel:slot readme-auth-vars -->
 
+<!-- vogel:component authzcerbos begin -->
 `CERBOS_PLAINTEXT` (opcional, `false` por defecto) desactiva TLS hacia el
 PDP de Cerbos. Sin ella la conexión gRPC usa TLS; el contenedor local de
 Cerbos escucha sin TLS, por eso el `.env` local la pone en `true`. Nunca la active en staging ni en producción: las decisiones
@@ -170,6 +171,7 @@ variable sigue definida (con cualquier valor), el arranque falla con un
 error que indica usar `CERBOS_PLAINTEXT`, para que la migración no pase
 inadvertida.
 
+<!-- vogel:component authzcerbos end -->
 `TRUSTED_PROXIES` (opcional, vacía por defecto) lista, separados por comas,
 los CIDR o IP de los proxies inversos o balanceadores cuyas cabeceras
 `X-Forwarded-For` / `X-Real-IP` se aceptan para resolver la IP del cliente

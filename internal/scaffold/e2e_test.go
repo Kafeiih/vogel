@@ -221,3 +221,70 @@ func TestGenerateRealBoilerplateOIDCHasNoResidue(t *testing.T) {
 		})
 	}
 }
+
+// TestGenerateRealBoilerplateLocalAuthzHasNoCerbos scaffolds the real
+// boilerplate with --authz local and checks that nothing of Cerbos reaches the
+// project, and that the policy file and its tests are written. The cerbos
+// component is dropped by the caller, as create-vogel-app does.
+func TestGenerateRealBoilerplateLocalAuthzHasNoCerbos(t *testing.T) {
+	if testing.Short() {
+		t.Skip("end-to-end scaffold of the real boilerplate")
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "examples", "boilerplate", ManifestPath)); err != nil {
+		t.Skipf("examples/boilerplate/%s does not exist yet: %v", ManifestPath, err)
+	}
+	for _, auth := range AuthAdapters {
+		for name, with := range map[string][]string{"defaults": nil, "bpms": {"bpms"}} {
+			t.Run(auth+"/"+name, func(t *testing.T) {
+				opts := Options{
+					Name:   "billing-api",
+					Owner:  "acme",
+					Module: "github.com/acme/billing-api",
+					Dir:    filepath.Join(t.TempDir(), "billing-api"),
+					From:   root,
+					Auth:   auth,
+					Authz:  AuthzLocal,
+					Select: func(m *Manifest) (Selection, error) {
+						return Select(m, with, []string{"cerbos"}, nil)
+					},
+					SkipTidy: true,
+					NoGit:    true,
+				}
+				if _, err := Generate(context.Background(), opts); err != nil {
+					t.Fatalf("Generate() error = %v", err)
+				}
+				for _, rel := range []string{"cmd/api/authz-policy.yaml", "cmd/api/authz.go", "docs/AUTHZ_POLICY.md"} {
+					if _, err := os.Stat(filepath.Join(opts.Dir, rel)); err != nil {
+						t.Errorf("%s was not written: %v", rel, err)
+					}
+				}
+				if _, err := os.Stat(filepath.Join(opts.Dir, "cerbos")); err == nil {
+					t.Error("the cerbos directory was kept")
+				}
+				err := filepath.WalkDir(opts.Dir, func(path string, d fs.DirEntry, err error) error {
+					if err != nil || d.IsDir() {
+						return err
+					}
+					if base := filepath.Base(path); base == "go.mod" || base == "go.sum" {
+						return nil
+					}
+					data, err := os.ReadFile(path)
+					if err != nil {
+						return err
+					}
+					if strings.Contains(strings.ToLower(string(data)), "cerbos") {
+						t.Errorf("%s still mentions Cerbos", path)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}

@@ -32,7 +32,17 @@ combos=(
 	"oidc|--auth oidc"
 	"oidc-lean|--auth oidc --without worker --without cerbos --without storage --without tracing"
 	"oidc-bpms|--auth oidc --with bpms"
+	"local|--auth oidc --authz local"
+	"local-zitadel|--authz local"
+	"local-lean|--auth oidc --authz local --without worker --without storage --without tracing"
+	"local-bpms|--auth oidc --authz local --with bpms"
 )
+
+# --authz local replaces the bundled PDP, so keeping it must be refused.
+if (cd "$WORK" && ./create-vogel-app --from "$ROOT" --yes --owner ci --no-git --authz local --with cerbos svc-refused >"$WORK/refused.log" 2>&1); then
+	echo "FAIL: --authz local --with cerbos was accepted" >&2
+	exit 1
+fi
 
 for combo in "${combos[@]}"; do
 	name="svc-${combo%%|*}"
@@ -77,8 +87,10 @@ for combo in "${combos[@]}"; do
 			echo "DB_NAME=db"
 			echo "APP_MIGRATOR_PASSWORD=x"
 			echo "APP_RUNTIME_PASSWORD=x"
-			echo "CERBOS_HOST=cerbos:3593"
-			echo "CERBOS_PLAINTEXT=true"
+			if [[ " ${flags[*]:-} " != *" --authz local "* ]]; then
+				echo "CERBOS_HOST=cerbos:3593"
+				echo "CERBOS_PLAINTEXT=true"
+			fi
 		} >deploy/.env
 		docker compose -f deploy/docker-compose.yaml config -q
 		docker compose -f deploy/docker-compose.yaml --profile bundled-db --profile tools config -q
@@ -93,6 +105,15 @@ for combo in "${combos[@]}"; do
 		if [[ " ${flags[*]:-} " == *" --auth oidc "* ]] && grep -rIiE 'zitadel|\.gob\b|gob\.cl|institu|slep' . ; then
 			echo "FAIL: $name (--auth oidc) still carries Zitadel or institutional traces in the lines above" >&2
 			exit 1
+		fi
+		# A project with the local authorization adapter carries nothing of
+		# Cerbos either: no service, image, variable, policy directory or doc.
+		# Only go.sum may still name its modules.
+		if [[ " ${flags[*]:-} " == *" --authz local "* ]]; then
+			if [ -e cerbos ] || grep -rIi --exclude=go.sum cerbos . ; then
+				echo "FAIL: $name (--authz local) still carries Cerbos in the lines above" >&2
+				exit 1
+			fi
 		fi
 	)
 	echo "    ok"

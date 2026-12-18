@@ -65,7 +65,7 @@ func TestHelp(t *testing.T) {
 		if r.code != exitOK {
 			t.Fatalf("%s exit = %d", arg, r.code)
 		}
-		for _, want := range []string{"Usage: create-vogel-app", "--owner", "--module", "--dir", "--version", "--from", "--with", "--without", "--yes", "--no-git", "--skip-tidy", "--skip-checks", "--subdir", "--auth", "Exit codes"} {
+		for _, want := range []string{"Usage: create-vogel-app", "--owner", "--module", "--dir", "--version", "--from", "--with", "--without", "--yes", "--no-git", "--skip-tidy", "--skip-checks", "--subdir", "--auth", "--authz", "Exit codes"} {
 			if !strings.Contains(r.stdout, want) {
 				t.Fatalf("%s output missing %q:\n%s", arg, want, r.stdout)
 			}
@@ -96,6 +96,8 @@ func TestUsageErrors(t *testing.T) {
 		{"development build without --version or --from", []string{"--owner", "acme", "billing"}, "--from"},
 		{"subdir escaping the repository", append(base, "--owner", "acme", "--subdir", "../api", "billing"), "subdir"},
 		{"unknown auth adapter", append([]string{"--owner", "acme", "--auth", "saml", "billing"}, base...), `--auth: unknown auth adapter "saml" (known: oidc, zitadel)`},
+		{"unknown authz adapter", append([]string{"--owner", "acme", "--authz", "opa", "billing"}, base...), `--authz: unknown authz adapter "opa" (known: cerbos, local)`},
+		{"authz local with the cerbos component", append([]string{"--owner", "acme", "--authz", "local", "--with", "cerbos", "billing"}, base...), "--authz local cannot be combined with --with cerbos"},
 		{"dir not ending in subdir", append(base, "--owner", "acme", "--subdir", "services/api", "billing"), "must end in --subdir"},
 	}
 	for _, tt := range tests {
@@ -418,5 +420,53 @@ func TestAuthFlag(t *testing.T) {
 		if strings.Contains(r.stdout, "kept:    ") && strings.Contains(r.stdout, "oidc,") {
 			t.Fatalf("the adapter must not be listed as a component:\n%s", r.stdout)
 		}
+	})
+}
+
+func TestAuthzFlag(t *testing.T) {
+	root := fakeVogelRoot(t)
+	gen := func(t *testing.T, extra ...string) (result, string) {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "billing")
+		args := append([]string{"billing", "--owner", "acme", "--from", root, "--dir", dir, "--no-git", "--skip-tidy"}, extra...)
+		r := runCLI(t, "", false, args...)
+		if r.code != exitOK {
+			t.Fatalf("exit = %d; stderr:\n%s", r.code, r.stderr)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "internal", "app", "authz.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, string(got)
+	}
+
+	t.Run("default is cerbos and the summary does not mention authz", func(t *testing.T) {
+		r, authz := gen(t)
+		if !strings.Contains(authz, `AuthzKind = "cerbos"`) || strings.Contains(r.stdout, "authz:") {
+			t.Fatalf("not the default output:\n%s\n%s", authz, r.stdout)
+		}
+	})
+	t.Run("explicit cerbos equals the default", func(t *testing.T) {
+		_, def := gen(t)
+		r, explicit := gen(t, "--authz", "cerbos")
+		if explicit != def || strings.Contains(r.stdout, "authz:") {
+			t.Fatalf("--authz cerbos differs from the default:\n%s", explicit)
+		}
+	})
+	t.Run("local swaps the adapter, removes the bundled PDP and is reported", func(t *testing.T) {
+		r, authz := gen(t, "--authz", "local")
+		if !strings.Contains(authz, `AuthzKind = "local"`) {
+			t.Fatalf("authz.go is not the local variant:\n%s", authz)
+		}
+		if !strings.Contains(r.stdout, "  authz:   local\n") {
+			t.Fatalf("summary does not report the adapter:\n%s", r.stdout)
+		}
+		kept := r.stdout[strings.Index(r.stdout, "kept:"):strings.Index(r.stdout, "removed:")]
+		if strings.Contains(kept, "cerbos") || !strings.Contains(r.stdout[strings.Index(r.stdout, "removed:"):], "cerbos") {
+			t.Fatalf("cerbos must be removed, not kept:\n%s", r.stdout)
+		}
+	})
+	t.Run("local with an explicit --without cerbos is fine", func(t *testing.T) {
+		gen(t, "--authz", "local", "--without", "cerbos")
 	})
 }

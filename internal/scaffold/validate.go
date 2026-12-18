@@ -59,6 +59,10 @@ type TemplateValues struct {
 	Owner     string
 	ImageBase string
 	Module    string
+	// Auth and Authz are the resolved adapter names (never empty), so a
+	// replacement can write the right text for every combination.
+	Auth  string
+	Authz string
 }
 
 // Derive computes the template values for a project.
@@ -79,5 +83,7 @@ func (v TemplateValues) asMap() map[string]string {
 		"Owner":     v.Owner,
 		"ImageBase": v.ImageBase,
 		"Module":    v.Module,
+		"Auth":      v.Auth,
+		"Authz":     v.Authz,
 	}
 }

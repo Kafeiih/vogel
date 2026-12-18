@@ -307,6 +307,7 @@ func runServer(migrateFirst bool) error {
 	// vogel:component zitadel end
 	// vogel:slot main-auth-init
 
+	// vogel:component authzcerbos begin
 	cerbosChecker, err := cerbos.New(cfg.Cerbos)
 	if err != nil {
 		return fmt.Errorf("initializing cerbos: %w", err)
@@ -318,6 +319,8 @@ func runServer(migrateFirst bool) error {
 	}
 
 	appLogger.Info("cerbos checker initialized", "host", cfg.Cerbos.Host)
+	// vogel:component authzcerbos end
+	// vogel:slot main-authz-init
 
 	auditRepo := auditpg.NewRepository(pool)
 
@@ -431,6 +434,7 @@ func profileHolders(in []config.ProfileHolder) []bpms.ProfileHolder {
 }
 
 // vogel:component bpms end
+// vogel:component authzcerbos begin
 var (
 	cerbosProbeTimeout    = 5 * time.Second
 	cerbosProbeBudget     = 30 * time.Second
@@ -470,3 +474,5 @@ func pingOnce(ctx context.Context, p pinger) error {
 	defer cancel()
 	return p.Ping(ctx)
 }
+
+// vogel:component authzcerbos end

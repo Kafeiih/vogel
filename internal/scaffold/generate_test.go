@@ -572,3 +572,18 @@ func TestGenerateGoModCheckFailureCleansUp(t *testing.T) {
 		}
 	}
 }
+
+func TestTrimTrailingBlankLines(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\n":       "a\n",
+		"a\n\n":     "a\n",
+		"a\n\n\n\n": "a\n",
+		"a":         "a",
+		"a\n\nb\n":  "a\n\nb\n",
+		"":          "",
+	} {
+		if got := string(trimTrailingBlankLines([]byte(in))); got != want {
+			t.Errorf("trimTrailingBlankLines(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

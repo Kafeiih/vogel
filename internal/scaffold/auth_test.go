@@ -86,7 +86,7 @@ func TestParseManifestAuthAdapters(t *testing.T) {
 		{"bad slot name", `{"oidc":{"slots":{"A b":"x.snippet"}}}`, "invalid slot name"},
 		{"bad replacement path", `{"oidc":{"replacements":[{"path":"/abs","from":"a","to":"b"}]}}`, "invalid path"},
 		{"empty replacement from", `{"oidc":{"replacements":[{"path":"a","from":"","to":"b"}]}}`, "from must not be empty"},
-		{"unknown field", `{"oidc":{"files":{}}}`, "unknown field"},
+		{"unknown field", `{"oidc":{"bogus":{}}}`, "unknown field"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

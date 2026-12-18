@@ -116,11 +116,6 @@
           "to": "oidcCfg := parseOIDCConfig(&errs)"
         },
         {
-          "path": "internal/infrastructure/config/config.go",
-          "from": "\t\tZitadel: zitadelCfg,\n\t\tCerbos:  cerbosCfg,\n",
-          "to": "\t\tOIDC:   oidcCfg,\n\t\tCerbos: cerbosCfg,\n"
-        },
-        {
           "path": "internal/infrastructure/config/config_security_test.go",
           "from": "\"github.com/kafeiih/vogel/auth/zitadel\"",
           "to": "\"github.com/kafeiih/vogel/auth/oidc\""
@@ -214,6 +209,122 @@
           "path": "docs/BPMS.md",
           "from": "el `sub` de Zitadel",
           "to": "el `sub` del token"
+        }
+      ]
+    }
+  },
+  "authzAdapters": {
+    "local": {
+      "slots": {
+        "main-authz-init": ".vogel/authz/local/main-authz-init.snippet"
+      },
+      "files": {
+        "cmd/api/authz.go": ".vogel/authz/local/files/authz.go",
+        "cmd/api/authz_test.go": ".vogel/authz/local/files/authz_test.go",
+        "cmd/api/authz-policy.yaml": ".vogel/authz/local/files/authz-policy.yaml",
+        "internal/interfaces/http/rolematrix_local_test.go": ".vogel/authz/local/files/rolematrix_local_test.go",
+        "docs/AUTHZ_POLICY.md": ".vogel/authz/local/files/AUTHZ_POLICY.md"
+      },
+      "remove": [
+        "cmd/api/cerbos_probe_test.go",
+        "internal/infrastructure/config/config_cerbos_test.go",
+        "docs/CERBOS_POLICIES.md"
+      ],
+      "replacements": [
+        {
+          "path": "cmd/api/main.go",
+          "from": "\t\"github.com/kafeiih/vogel/authz/cerbos\"\n",
+          "to": ""
+        },
+        {
+          "path": "cmd/api/main.go",
+          "from": "AuthzChecker:  cerbosChecker,",
+          "to": "AuthzChecker:  authzChecker,"
+        },
+        {
+          "path": "internal/infrastructure/config/config.go",
+          "from": "\t\"github.com/kafeiih/vogel/authz/cerbos\"\n",
+          "to": ""
+        },
+        {
+          "path": "internal/infrastructure/config/config.go",
+          "from": "\tCerbos   cerbos.Config\n",
+          "to": ""
+        },
+        {
+          "path": "internal/infrastructure/config/config.go",
+          "from": "\tcerbosCfg := parseCerbosConfig(&errs)\n",
+          "to": ""
+        },
+        {
+          "path": "internal/infrastructure/config/helpers_test.go",
+          "from": "\"SWAGGER_ENABLED\", \"CERBOS_TLS\", \"TRUSTED_PROXIES\"",
+          "to": "\"SWAGGER_ENABLED\", \"TRUSTED_PROXIES\""
+        },
+        {
+          "path": "README.md",
+          "from": "| Autorización | `vogel/authz` + `vogel/authz/cerbos` | — |",
+          "to": "| Autorización | `vogel/authz` + `vogel/authz/local` | — |"
+        },
+        {
+          "path": "README.md",
+          "from": ", `cerbos.Config` y los de",
+          "to": " y los de"
+        },
+        {
+          "path": "README.md",
+          "from": "- `docs/CERBOS_POLICIES.md` — cómo escribir políticas Cerbos para este boilerplate.",
+          "to": "- `docs/AUTHZ_POLICY.md` — formato de la política de autorización y cómo cambiarla."
+        },
+        {
+          "path": ".dockerignore",
+          "from": "# Not part of the binaries: deploy files, the Cerbos bundle (its own build\n# context), Markdown and the Dockerfile itself. api/ stays: the binary embeds\n# api/openapi.yaml.\n",
+          "to": "# Not part of the binaries: deploy files, Markdown and the Dockerfile\n# itself. api/ stays: the binary embeds api/openapi.yaml.\n"
+        },
+        {
+          "path": "docs/USAGE_GUIDE.md",
+          "from": "Levanta Postgres + Cerbos",
+          "to": "Levanta Postgres"
+        },
+        {
+          "path": "docs/BPMS.md",
+          "from": "y pasan por Cerbos (`cerbos/policies/resource_bpms_*.yaml`):",
+          "to": "y pasan por la política de autorización (`cmd/api/authz-policy.yaml`):"
+        },
+        {
+          "path": "docs/BPMS.md",
+          "from": "Cerbos decide por rol.",
+          "to": "La política decide por rol."
+        },
+        {
+          "path": "deploy/RUNBOOK.md",
+          "from": ", `CERBOS_HOST`",
+          "to": ""
+        },
+        {
+          "path": "deploy/RUNBOOK.md",
+          "from": "(`postgres`, `cerbos`)",
+          "to": "(`postgres`)"
+        },
+        {
+          "path": "deploy/RUNBOOK.md",
+          "from": "permisos en Cerbos deben",
+          "to": "permisos deben"
+        },
+        {
+          "path": ".github/workflows/image-ref.sh",
+          "from": "-worker, -cerbos)",
+          "to": "-worker)"
+        },
+        {
+          "path": ".github/workflows/image-ref_test.sh",
+          "from": "org/svc -cerbos ghcr.io/org/svc-cerbos ghcr.io/org/svc-cerbos:0.10.0-rc.1",
+          "to": "org/svc -worker ghcr.io/org/svc-worker ghcr.io/org/svc-worker:0.10.0-rc.1"
+        },
+        {
+          "path": "go.mod",
+          "from": "\tgithub.com/cerbos/cerbos-sdk-go v0.4.6 // indirect\n\tgithub.com/cerbos/cerbos/api/genpb v0.58.0 // indirect\n\tgithub.com/cerbos/cloud-api v0.2.11 // indirect\n",
+          "to": ""
         }
       ]
     }
@@ -321,6 +432,11 @@
       "path": "api/openapi.yaml",
       "from": "Go Bluprint",
       "to": "{{.Name}}"
+    },
+    {
+      "path": "internal/infrastructure/config/config.go",
+      "from": "\t\tZitadel: zitadelCfg,\n\t\tCerbos:  cerbosCfg,\n",
+      "to": "{{if eq .Auth \"oidc\"}}{{if eq .Authz \"local\"}}\t\tOIDC: oidcCfg,\n{{else}}\t\tOIDC:   oidcCfg,\n\t\tCerbos: cerbosCfg,\n{{end}}{{else}}{{if eq .Authz \"local\"}}\t\tZitadel: zitadelCfg,\n{{else}}\t\tZitadel: zitadelCfg,\n\t\tCerbos:  cerbosCfg,\n{{end}}{{end}}"
     }
   ]
 }
