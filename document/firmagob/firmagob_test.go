@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -399,4 +400,43 @@ func TestSigner_BindsRequestAndSatisfiesPort(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []byte("signed"), out)
 	assert.Equal(t, []string{testOTP}, cap.otp)
+}
+
+func TestSignPDF_NeverFollowsRedirects(t *testing.T) {
+	for name, injected := range map[string]bool{"default client": false, "injected client": true} {
+		t.Run(name, func(t *testing.T) {
+			var hit atomic.Bool
+			other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit.Store(true) }))
+			t.Cleanup(other.Close)
+			c, _ := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, other.URL+"/steal", http.StatusTemporaryRedirect)
+			}), func(cfg *firmagob.Config) {
+				if !injected {
+					cfg.HTTPClient = nil
+				} else {
+					cfg.HTTPClient = &http.Client{}
+				}
+			})
+			_, err := c.SignPDF(context.Background(), []byte("pdf"), validReq())
+			require.ErrorIs(t, err, firmagob.ErrUnexpectedStatus)
+			assert.False(t, hit.Load(), "the request, its body and the OTP header must not reach the redirect target")
+		})
+	}
+}
+
+func TestSignPDF_ErrorTextScrubsAPIKeyAndTokenSegments(t *testing.T) {
+	var cap captured
+	c, _ := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &cap.body)
+		parts := strings.Split(cap.body["token"].(string), ".")
+		w.WriteHeader(400)
+		_, _ = fmt.Fprintf(w, `{"status":400,"error":"app %s firma %s datos %s"}`, testKey, parts[2], parts[1])
+	}), nil)
+	_, err := c.SignPDF(context.Background(), []byte("pdf"), validReq())
+	require.ErrorIs(t, err, firmagob.ErrRejected)
+	parts := strings.Split(cap.body["token"].(string), ".")
+	assert.NotContains(t, err.Error(), testKey)
+	assert.NotContains(t, err.Error(), parts[1])
+	assert.NotContains(t, err.Error(), parts[2])
 }

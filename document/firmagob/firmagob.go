@@ -113,7 +113,8 @@ type Config struct {
 	// Required.
 	Entity string
 	// HTTPClient sends the requests. Nil uses a new *http.Client; inject one
-	// to add tracing, proxies or TLS settings.
+	// to add tracing, proxies or TLS settings. The adapter uses a copy that
+	// never follows redirects, whatever the injected CheckRedirect says.
 	HTTPClient *http.Client
 	// Timeout bounds one signing call, on top of any deadline already on the
 	// caller's ctx. Zero uses DefaultTimeout.
@@ -222,9 +223,19 @@ func New(cfg Config) (*Client, error) {
 		entity: cfg.Entity, client: cfg.HTTPClient, timeout: cfg.Timeout, maxBytes: cfg.MaxResponseBytes,
 		ttl: ttl, now: cfg.Now, zone: zone,
 	}
-	if c.client == nil {
-		c.client = &http.Client{}
+	// FirmaGob is called on one fixed endpoint, so a redirect is never
+	// expected. Following one would replay the body (token, api_token_key,
+	// PDF) and the OTP header, which net/http does not strip, to another
+	// host. A copy of the caller's client is used so its own CheckRedirect
+	// is overridden without mutating the caller's value; a 3xx then surfaces
+	// as ErrUnexpectedStatus.
+	base := cfg.HTTPClient
+	if base == nil {
+		base = &http.Client{}
 	}
+	noRedirect := *base
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.client = &noRedirect
 	if c.timeout <= 0 {
 		c.timeout = DefaultTimeout
 	}
@@ -312,7 +323,9 @@ func (c *Client) SignPDF(ctx context.Context, pdf []byte, req Request) ([]byte, 
 		httpReq.Header.Set("OTP", req.OTP)
 	}
 
-	sc := scrubber{secrets: []string{token, string(c.secret), req.OTP}}
+	// The token's payload and signature segments are listed on their own
+	// too, so a partial echo of the JWT is still redacted.
+	sc := scrubber{secrets: append([]string{token, string(c.secret), c.apiTokenKey, req.OTP}, strings.Split(token, ".")[1:]...)}
 	resp, err := c.client.Do(httpReq)
 	if err != nil {
 		// err stays in the chain so context.Canceled and DeadlineExceeded

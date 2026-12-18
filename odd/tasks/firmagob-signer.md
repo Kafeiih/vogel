@@ -18,8 +18,10 @@ First consumer: partida (budget certificates signed by the unit head with his FE
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1-S9 | delegated (context backstop: parent session long) | in progress | |
+| T1 | S1-S9 | delegated (context backstop: parent session long) | done | 31735d9, 69e5e46, fix below |
 
 ## Log
 - L1 (2026-12-18, partida session): "consideraremos agregar FEA de gobierno, la tenemos solo debes crear la integración, quizas debamos incluirla en vogel... /home/oscarescobar/Downloads/20260225-IntegracionApiFirmav2.pdf"; later "primero esperemos que se haga otra cosa que se esta haciendo en este momento y empezamos con vogel"; today "ok, ahora tenemos lugar para hacer la firma en vogel...".
 - L2: Design: non-breaking (keep `document.Signer`, add SignPDF + a binding Signer), as recommended in the partida session. Risk: item 2 (credentials: app secret, OTP) → independent verifier after checks.
+- L3 (2026-12-18): Writer done (tests first: 15 behavior-level RED against a stub, then GREEN). Choices: Secret >= 32 bytes (go-jose HS256 minimum); Description required; OTP `^[0-9A-Za-z]{1,32}$`; ErrInvalidResponse is neither rejected nor transient (a 200 may mean signed and OTP spent); tzdata embedded.
+- L4 (2026-12-18): Independent verifier: S1-S6, S9 PASS; S7/S8 PARTIAL with two blockers. B1: the client followed redirects and net/http forwards the custom OTP header and replays the body to the new host. B2: api_token_key was not scrubbed from error text. Fixed by the parent in one batch, RED observed first: the adapter uses a copy of the HTTP client with CheckRedirect = ErrUseLastResponse (3xx -> ErrUnexpectedStatus); the scrubber also removes api_token_key and the JWT payload and signature segments. Recheck: the two new tests pass, package tests and module suite pass, lint 0 issues (both tag sets).
