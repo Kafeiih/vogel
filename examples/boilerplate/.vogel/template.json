@@ -133,7 +133,7 @@
         {
           "path": "env.example",
           "from": "ZITADEL_ISSUER=https://auth.institucion.gob\nZITADEL_CLIENT_ID=your-client-id-here\n",
-          "to": "OIDC_ISSUER=https://idp.example.com\nOIDC_AUDIENCE=your-api-audience-here\n# OIDC_ROLES_CLAIM=roles\n"
+          "to": "OIDC_ISSUER=https://idp.example.com\nOIDC_AUDIENCE=your-api-audience-here\nOIDC_ROLES_CLAIM=roles\n"
         },
         {
           "path": "env.example",
