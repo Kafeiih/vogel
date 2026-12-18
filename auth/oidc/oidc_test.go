@@ -322,7 +322,13 @@ func TestAuthenticate_RefreshIntervalIsConfigurable(t *testing.T) {
 		t.Fatal("refetched before the configured interval")
 	}
 	clock.advance(30 * time.Second)
-	_, _ = a.Authenticate(context.Background(), iss.signWith("RS256", iss.key, "other", iss.claims()))
+	// As in TestAuthenticate_KeyRotation, a call made right after the
+	// throttled one can join go-oidc's finished download and never reach the
+	// gate. Retry briefly until a fresh download runs; the gate still lets
+	// only one through, so the count below must be exactly one more.
+	for deadline := time.Now().Add(2 * time.Second); iss.jwksHits.Load() == hits && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		_, _ = a.Authenticate(context.Background(), iss.signWith("RS256", iss.key, "other", iss.claims()))
+	}
 	if iss.jwksHits.Load() != hits+1 {
 		t.Fatalf("JWKS fetches = %d, want %d after the interval", iss.jwksHits.Load(), hits+1)
 	}
