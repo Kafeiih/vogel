@@ -4,10 +4,21 @@
 #
 # Cerbos 0.58.0, the latest release (2026-11-23), ships a cerbos binary built
 # with Go 1.27.4, golang.org/x/net 0.63.0 and github.com/go-jose/go-jose/v4
-# 4.1.6, which clears every entry this file held for 0.57.0. No finding is
-# accepted today.
+# 4.1.6. The Go 1.27.5 / golang.org/x/net 0.64.0 advisories of 2026-12-18 are
+# fixed upstream but in no Cerbos release yet; they are accepted below until
+# one ships.
 #
 # Each entry expires: when it does, CI fails again. Bump the Cerbos version in
 # cerbos/Dockerfile and deploy/docker-compose.developer.yaml if a fixed
 # release is out (check its dependency versions with `go version -m` on the
 # binary), or renew the date with a reason.
+
+# stdlib (Go 1.27.4; fixed in 1.27.5) and golang.org/x/net 0.63.0 (fixed in
+# 0.64.0): net/http and mime advisories of 2026-12-18
+CVE-2026-97044 exp:2027-01-15
+CVE-2026-97047 exp:2027-01-15
+# stdlib only
+CVE-2026-97048 exp:2027-01-15
+CVE-2026-97049 exp:2027-01-15
+CVE-2026-97050 exp:2027-01-15
+CVE-2026-97053 exp:2027-01-15
