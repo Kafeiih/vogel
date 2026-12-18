@@ -17,7 +17,7 @@ garantía sólo se vuelve obligatoria desde la v1.0.
 | Categoría | Garantía desde la v1.0 | Paquetes |
 |---|---|---|
 | **Estable** | Sin cambios que rompan hasta una v2. | `access`, `audit`, `audit/httpx`, `audit/postgres`, `auth`, `auth/zitadel`, `authz`, `authz/cerbos`, `config`, `decimalx`, `decimalx/decimalxtest`, `document`, `document/docflow`, `document/gotenberg`, `document/postgres`, `httpx/middleware`, `httpx/openapi`, `httpx/openapi/openapitest`, `httpx/response`, `logger`, `migrate`, `notification`, `notification/sendgrid`, `notification/smtp`, `otel`, `otel/otelpgx`, `otel/otelriver`, `pgxtx`, `postgres`, `reqctx`, `request`, `storage`, `storage/s3`, `stringutil`, `validation`, `worker` |
-| **Experimental** | Puede romper en una versión menor, también después de la v1.0, siempre anunciado en el `CHANGELOG.md`. En producción, sus datos siguen la regla de abajo. | `action`, `action/postgres`, `auth/oidc`, `authz/local`, `idempotency`, `idempotency/httpx`, `idempotency/postgres`, `workflow`, `workflow/calendar`, `workflow/postgres`, `workflow/workflowhttp` |
+| **Experimental** | Puede romper en una versión menor, también después de la v1.0, siempre anunciado en el `CHANGELOG.md`. En producción, sus datos siguen la regla de abajo. | `action`, `action/postgres`, `auth/oidc`, `authz/local`, `document/firmagob`, `idempotency`, `idempotency/httpx`, `idempotency/postgres`, `workflow`, `workflow/calendar`, `workflow/postgres`, `workflow/workflowhttp` |
 | **Sin garantía** | Ninguna: pueden cambiar en cualquier versión. | `internal/...`, `examples/...`, `cmd/create-vogel-app` y el código que genera |
 
 Un paquete experimental pasa a Estable cuando cumple dos condiciones: una app en

@@ -32,6 +32,7 @@ entrada, una dependencia externa o un dato personal nuevo.
   servicio)            auth, authz,                              River, workflow)
                        audit, storage,     ──HTTPS─▶ S3 / MinIO (objetos)
                        notification,       ──TLS──▶  SMTP / SendGrid (correo)
+                       document/firmagob)  ──HTTPS─▶ FirmaGob (firma electrónica)
                        worker, migrate)
                              ▲
                              └── LC3: operador (despliegue, migraciones, secretos)
@@ -40,7 +41,7 @@ entrada, una dependencia externa o un dato personal nuevo.
 | Límite | Del lado no confiable | Del lado confiable | Qué cruza |
 |---|---|---|---|
 | LC1 | Cliente HTTP (anónimo o con token) | Servicio consumidor | Requests, Bearer token, cuerpos JSON, archivos |
-| LC2 | Servicios externos (red) | Servicio consumidor | Claves JWKS, resultados de introspección, decisiones de Cerbos, filas de Postgres, objetos S3 |
+| LC2 | Servicios externos (red) | Servicio consumidor | Claves JWKS, resultados de introspección, decisiones de Cerbos, filas de Postgres, objetos S3, PDF firmados por FirmaGob |
 | LC3 | Operador y pipeline de despliegue | Proceso en ejecución | Variables de entorno, secretos, roles de base, migraciones |
 
 Supuestos:
@@ -57,7 +58,7 @@ Supuestos:
 
 | Clase | Ejemplos | Regla |
 |---|---|---|
-| **Secreto** | Bearer token, secreto o clave de Zitadel, contraseñas de base, claves S3, API key de SendGrid, contraseña SMTP | Nunca en logs, respuestas ni `audit_log`; solo desde el entorno |
+| **Secreto** | Bearer token, secreto o clave de Zitadel, contraseñas de base, claves S3, API key de SendGrid, contraseña SMTP, `api_token_key` y secreto de FirmaGob, OTP del firmante | Nunca en logs, respuestas ni `audit_log`; solo desde el entorno |
 | **Personal** | ID y nombre de usuario, IP, User-Agent, direcciones de correo, contenido de documentos y snapshots auditados | Solo lo necesario; registrado en `audit_log` y en logs con propósito; retención definida por el consumidor |
 | **Interno** | IDs de request, rutas, métricas, nombres de hosts y roles | No se expone a clientes anónimos (p. ej. `/metrics` en listener interno, errores de base solo en logs) |
 | **Público** | Respuestas de `/healthz`, mensajes de error genéricos | Sin detalle de infraestructura |
@@ -70,6 +71,7 @@ Supuestos:
 | Handler → `RequirePermission` → Cerbos | Principal (ID, roles, atributos), recurso | Personal | Logs de Cerbos (operado por el consumidor) |
 | Handler → `storage` → S3 | Archivos | Personal según el contenido | Bucket del consumidor |
 | Handler → `notification` → SMTP / SendGrid | Destinatario, asunto, cuerpo | Personal | Proveedor de correo |
+| Handler → `document/firmagob` → FirmaGob | RUN del firmante, propósito, OTP, PDF | Personal (OTP: secreto) | FirmaGob no guarda el documento; el PDF firmado lo guarda el consumidor |
 | Handler → `worker` → River | Argumentos del job | Según el job | Tabla `river_job` hasta que el limpiador la borra |
 
 ## 3. Datos personales y terceros que los procesan
@@ -80,6 +82,7 @@ Supuestos:
 | IP y User-Agent | `reqctx`, `audit`, logs | Ninguno fuera del consumidor |
 | Correo electrónico y contenido del mensaje | `notification` | SendGrid o el proveedor SMTP |
 | Archivos subidos | `storage` | Proveedor S3 (AWS u otro compatible) |
+| RUN del firmante y documento a firmar | `document/firmagob` | FirmaGob (Gobierno Digital) |
 | Payloads y snapshots auditados | `audit` | Ninguno fuera del consumidor |
 
 Cada consumidor debe registrar estos terceros como encargados de tratamiento
@@ -108,6 +111,7 @@ datos a ningún tercero por su cuenta: solo a los que el consumidor configura.
 | `audit.Recorder` | Redacta claves sensibles (`password`, `token`, `secret`, `authorization`, `api_key`, `cookie`, ...) y falla cerrado si no puede; `audit_log` rechaza `UPDATE`/`DELETE`/`TRUNCATE` por trigger | Agregar sus claves sensibles; usar rol de ejecución sin dueño |
 | `storage` (presign) | GET firmado con `Content-Disposition: attachment` y `application/octet-stream` por defecto; expiración por defecto 15 min y máxima 1 h (`ErrPresignExpiryTooLong` por encima); PUT firmado con tamaño exacto vía `WithContentLength`; `SniffContentType` con lista permitida | Autorizar antes de firmar; limitar el tamaño antes de firmar un PUT; claves de objeto no derivadas de input sin validar; verificar el tipo al recibir |
 | `notification` | Puerto sin SDK; SMTP con STARTTLS obligatorio (política por defecto de go-mail); timeouts HTTP de SendGrid | No armar destinatarios ni cabeceras con input sin validar; limitar envíos |
+| `document/firmagob` | HTTPS obligatorio salvo loopback; nunca sigue redirecciones; token HS256 con vida corta (5 min por defecto, máximo 30); RUN, OTP y tamaño (5 MB) validados antes de enviar; checksum de la respuesta verificado; secreto, token, `api_token_key` y OTP borrados de todo texto de error | Pedir el OTP al firmante en cada firma; autorizar quién firma; guardar el PDF firmado y su verificación |
 | `worker` / River | Esquema propio, migraciones separadas del arranque del servidor | No poner secretos en los argumentos de los jobs; autorizar quién encola |
 | `workflow` | Estado y transiciones en Postgres, reclamo con actor del contexto | Autorizar cada transición |
 | `migrate` | Advisory lock de sesión; tablas de versión separadas por conjunto | Correrlo con el rol migrador, nunca con el de ejecución |
@@ -188,6 +192,7 @@ Lista de verificación para un servicio nuevo:
 | `audit_log` es alterable por su dueño o un superusuario | Los triggers protegen del rol de ejecución, no de un administrador | Rol de ejecución sin dueño; respaldos y, si hace falta, exportación a un almacenamiento inmutable |
 | Enlaces firmados utilizables hasta su expiración | Es la naturaleza de un enlace firmado | Expiraciones cortas; autorizar antes de firmar |
 | Disponibilidad de Zitadel y Cerbos | Fallar cerrado es preferible a conceder | Alta disponibilidad y alertas en esos servicios |
+| Firma de resultado incierto: si la conexión se corta después de un 200 de FirmaGob, el documento pudo quedar firmado y el OTP gastado (`ErrInvalidResponse`) | El adaptador no puede saberlo y reintentar podría firmar dos veces | El consumidor no reintenta solo; pide un OTP nuevo y deja la decisión al firmante |
 | HSTS con `includeSubDomains` afecta a todo el dominio | Lo seguro por defecto para APIs | Revisarlo antes de servir subdominios sin HTTPS |
 | `sql_hash` del log de consultas lentas (`postgres.Config.HashSlowQuerySQL`) es un SHA-256 sin sal: quien lea los logs y conozca la plantilla puede confirmar un literal de baja entropía escrito dentro del SQL | Un hash con clave exigiría distribuir y rotar un secreto solo para un log; el hash ya saca el texto del log | Pasar los valores como parámetros (nunca se loguean); restringir el acceso a los logs |
 | `pgxtx.DBFromContext` cae al pool en silencio cuando no hay transacción | Es lo que permite repositorios sin variante transaccional (ver `docs/WIRING.md`) | `pgxtx.RequireTx` en el código que solo tiene sentido dentro de una transacción |
