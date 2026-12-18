@@ -10,6 +10,11 @@
 // and iat checks with a small clock-skew leeway, and maps the claims to an
 // auth.Principal.
 //
+// Calls to the provider are bounded: each has a timeout, response bodies are
+// capped at 1 MiB, redirects are refused, and key set downloads are spaced at
+// least Config.JWKSRefreshMinInterval apart so that tokens with unknown or
+// forged key IDs cannot make the service hammer the provider.
+//
 // Unlike auth/zitadel it knows nothing about a particular provider: roles
 // come from a configurable claim and there is no introspection mode.
 package oidc
@@ -64,7 +69,22 @@ type Config struct {
 	// the provider; it receives http.DefaultTransport. The HTTPTimeout still
 	// applies. otelhttp.NewTransport fits it, to trace those calls.
 	WrapTransport func(http.RoundTripper) http.RoundTripper
+
+	// JWKSRefreshMinInterval is the shortest time between two downloads of
+	// the provider's key set after the first. A token whose key ID is not in
+	// the cache, or whose signature fails against it, would otherwise
+	// trigger a download on every request, which anyone could use to make
+	// this service hammer the provider. While the interval has not passed
+	// such a token is rejected as unauthenticated without a network call,
+	// so after a key rotation new tokens are accepted at most this long
+	// after the first one that names the new key. Zero means
+	// DefaultJWKSRefreshMinInterval; negative is a construction error.
+	JWKSRefreshMinInterval time.Duration
 }
+
+// DefaultJWKSRefreshMinInterval is the JWKSRefreshMinInterval used when it is
+// zero.
+const DefaultJWKSRefreshMinInterval = 30 * time.Second
 
 // DefaultHTTPTimeout is the per-request timeout used when Config.HTTPTimeout
 // is zero.
@@ -80,6 +100,7 @@ type Authenticator struct {
 	rolesPath  []string
 	rolesClaim string
 	now        func() time.Time
+	gate       *refreshGate
 }
 
 // New discovers the provider at cfg.Issuer and creates an Authenticator for
@@ -89,7 +110,8 @@ func New(ctx context.Context, cfg Config) (*Authenticator, error) {
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
 	}
-	client := issuerHTTPClient(cfg)
+	gate := newRefreshGate(cfg)
+	client := issuerHTTPClient(cfg, gate)
 	discoveryCtx := gooidc.ClientContext(ctx, client)
 	provider, err := gooidc.NewProvider(discoveryCtx, cfg.Issuer)
 	if err != nil {
@@ -107,13 +129,14 @@ func New(ctx context.Context, cfg Config) (*Authenticator, error) {
 	if err := checkJWKSURI(cfg.Issuer, meta.JWKSURI); err != nil {
 		return nil, err
 	}
-	return build(cfg, client, meta.JWKSURI), nil
+	gate.jwksURL = meta.JWKSURI
+	return build(cfg, client, meta.JWKSURI, gate), nil
 }
 
 // build assembles the Authenticator for an already validated cfg.
-func build(cfg Config, client *http.Client, jwksURI string) *Authenticator {
+func build(cfg Config, client *http.Client, jwksURI string, gate *refreshGate) *Authenticator {
 	keys := &keySet{inner: gooidc.NewRemoteKeySet(gooidc.ClientContext(context.Background(), client), jwksURI)}
-	a := &Authenticator{now: time.Now, rolesClaim: cfg.RolesClaim}
+	a := &Authenticator{now: time.Now, rolesClaim: cfg.RolesClaim, gate: gate}
 	a.verifier = gooidc.NewVerifier(cfg.Issuer, keys, &gooidc.Config{
 		ClientID:             cfg.Audience,
 		SupportedSigningAlgs: acceptedSigningAlgorithms(),
@@ -125,6 +148,14 @@ func build(cfg Config, client *http.Client, jwksURI string) *Authenticator {
 		a.rolesPath = strings.Split(cfg.RolesClaim, ".")
 	}
 	return a
+}
+
+func newRefreshGate(cfg Config) *refreshGate {
+	interval := cfg.JWKSRefreshMinInterval
+	if interval == 0 {
+		interval = DefaultJWKSRefreshMinInterval
+	}
+	return &refreshGate{minInterval: interval, now: time.Now}
 }
 
 // acceptedSigningAlgorithms returns the only JWS algorithms the verifier
@@ -248,6 +279,9 @@ func validateConfig(cfg Config) error {
 	}
 	if cfg.HTTPTimeout < 0 {
 		return errors.New("auth/oidc: HTTP timeout must not be negative")
+	}
+	if cfg.JWKSRefreshMinInterval < 0 {
+		return errors.New("auth/oidc: JWKS refresh interval must not be negative")
 	}
 	for _, seg := range strings.Split(cfg.RolesClaim, ".") {
 		if cfg.RolesClaim != "" && seg == "" {

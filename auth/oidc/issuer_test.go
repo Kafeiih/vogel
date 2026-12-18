@@ -1,6 +1,7 @@
 package oidc_test
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -31,6 +32,12 @@ type testIssuer struct {
 	jwksHits atomic.Int32
 	// jwksStatus, when non-zero, is the status the JWKS endpoint answers.
 	jwksStatus atomic.Int32
+	// jwksRedirect makes the JWKS endpoint answer 302 to /jwks-real.
+	jwksRedirect atomic.Bool
+	jwksRealHits atomic.Int32
+	// jwksHuge and discoveryHuge make those endpoints answer 2 MiB.
+	jwksHuge      atomic.Bool
+	discoveryHuge atomic.Bool
 	// keys is the JWKS currently served.
 	keys atomic.Pointer[jose.JSONWebKeySet]
 }
@@ -47,6 +54,10 @@ func newTestIssuer(t *testing.T) *testIssuer {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if iss.discoveryHuge.Load() {
+			writeHuge(w)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"issuer":                                iss.URL(),
 			"jwks_uri":                              iss.URL() + "/jwks",
@@ -57,10 +68,23 @@ func newTestIssuer(t *testing.T) *testIssuer {
 	})
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
 		iss.jwksHits.Add(1)
+		if iss.jwksRedirect.Load() {
+			http.Redirect(w, &http.Request{}, "/jwks-real", http.StatusFound)
+			return
+		}
+		if iss.jwksHuge.Load() {
+			writeHuge(w)
+			return
+		}
 		if st := int(iss.jwksStatus.Load()); st != 0 {
 			http.Error(w, "boom", st)
 			return
 		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(iss.keys.Load())
+	})
+	mux.HandleFunc("/jwks-real", func(w http.ResponseWriter, _ *http.Request) {
+		iss.jwksRealHits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(iss.keys.Load())
 	})
@@ -156,4 +180,11 @@ func (i *testIssuer) hs256WithPublicKey(claims map[string]any) string {
 		i.t.Fatal(err)
 	}
 	return tok
+}
+
+// writeHuge answers a syntactically valid JSON document of 2 MiB.
+func writeHuge(w http.ResponseWriter) {
+	_, _ = w.Write([]byte(`{"keys":[],"pad":"`))
+	_, _ = w.Write(bytes.Repeat([]byte("a"), 2<<20))
+	_, _ = w.Write([]byte(`"}`))
 }

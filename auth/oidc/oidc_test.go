@@ -3,6 +3,7 @@ package oidc_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -197,6 +198,7 @@ func TestAuthenticate_ES256(t *testing.T) {
 func TestAuthenticate_KeyRotation(t *testing.T) {
 	iss := newTestIssuer(t)
 	a := newAuthenticator(t, iss)
+	clock := newFakeClock(a)
 	if _, err := a.Authenticate(context.Background(), iss.sign(iss.claims())); err != nil {
 		t.Fatal(err)
 	}
@@ -212,6 +214,13 @@ func TestAuthenticate_KeyRotation(t *testing.T) {
 	newKey := newTestIssuer(t)
 	iss.key, iss.kid = newKey.key, "key-2"
 	iss.keys.Store(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{iss.publicJWK(iss.key.Public(), "key-2")}})
+
+	// Inside the refresh interval the new key is not fetched yet...
+	if _, err := a.Authenticate(context.Background(), iss.sign(iss.claims())); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("rotated key inside the refresh interval: err = %v, want auth.ErrUnauthenticated", err)
+	}
+	// ...and it is once the interval has passed.
+	clock.advance(oidc.DefaultJWKSRefreshMinInterval + time.Second)
 	if _, err := a.Authenticate(context.Background(), iss.sign(iss.claims())); err != nil {
 		t.Fatalf("token signed by the rotated key: %v", err)
 	}
@@ -241,5 +250,112 @@ func TestAuthenticate_CachedKeysSurviveOutage(t *testing.T) {
 	iss.srv.Close()
 	if _, err := a.Authenticate(context.Background(), iss.sign(iss.claims())); err != nil {
 		t.Fatalf("a cached key must keep working while the issuer is down: %v", err)
+	}
+}
+
+type fakeClock struct{ t time.Time }
+
+func newFakeClock(a *oidc.Authenticator) *fakeClock {
+	c := &fakeClock{t: time.Now()}
+	oidc.SetRefreshClock(a, func() time.Time { return c.t })
+	return c
+}
+
+func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
+
+func TestAuthenticate_UnknownKidFloodDoesNotHammerTheIssuer(t *testing.T) {
+	iss := newTestIssuer(t)
+	a := newAuthenticator(t, iss)
+	newFakeClock(a)
+	if _, err := a.Authenticate(context.Background(), iss.sign(iss.claims())); err != nil {
+		t.Fatal(err)
+	}
+	before := iss.jwksHits.Load()
+
+	for i := 0; i < 100; i++ {
+		kid := fmt.Sprintf("random-%d", i)
+		_, err := a.Authenticate(context.Background(), iss.signWith("RS256", iss.key, kid, iss.claims()))
+		if !errors.Is(err, auth.ErrUnauthenticated) || errors.Is(err, auth.ErrServiceUnavailable) {
+			t.Fatalf("token %d: err = %v, want auth.ErrUnauthenticated only", i, err)
+		}
+	}
+	if extra := iss.jwksHits.Load() - before; extra > 1 {
+		t.Errorf("100 unknown-kid tokens caused %d JWKS fetches, want at most 1", extra)
+	}
+}
+
+func TestAuthenticate_BadSignatureWithKnownKidIsThrottledToo(t *testing.T) {
+	iss := newTestIssuer(t)
+	a := newAuthenticator(t, iss)
+	newFakeClock(a)
+	if _, err := a.Authenticate(context.Background(), iss.sign(iss.claims())); err != nil {
+		t.Fatal(err)
+	}
+	before := iss.jwksHits.Load()
+	for i := 0; i < 20; i++ {
+		_, _ = a.Authenticate(context.Background(), iss.signUnknownKey(iss.claims()))
+	}
+	if extra := iss.jwksHits.Load() - before; extra > 1 {
+		t.Errorf("20 forged tokens caused %d JWKS fetches, want at most 1", extra)
+	}
+}
+
+func TestAuthenticate_RefreshIntervalIsConfigurable(t *testing.T) {
+	iss := newTestIssuer(t)
+	a := newAuthenticator(t, iss, func(c *oidc.Config) { c.JWKSRefreshMinInterval = time.Minute })
+	clock := newFakeClock(a)
+	if _, err := a.Authenticate(context.Background(), iss.sign(iss.claims())); err != nil {
+		t.Fatal(err)
+	}
+	hits := iss.jwksHits.Load()
+	clock.advance(45 * time.Second)
+	_, _ = a.Authenticate(context.Background(), iss.signWith("RS256", iss.key, "other", iss.claims()))
+	if iss.jwksHits.Load() != hits {
+		t.Fatal("refetched before the configured interval")
+	}
+	clock.advance(30 * time.Second)
+	_, _ = a.Authenticate(context.Background(), iss.signWith("RS256", iss.key, "other", iss.claims()))
+	if iss.jwksHits.Load() != hits+1 {
+		t.Fatalf("JWKS fetches = %d, want %d after the interval", iss.jwksHits.Load(), hits+1)
+	}
+}
+
+func TestAuthenticate_OversizedJWKSIsServiceUnavailable(t *testing.T) {
+	iss := newTestIssuer(t)
+	a := newAuthenticator(t, iss)
+	iss.jwksHuge.Store(true)
+	_, err := a.Authenticate(context.Background(), iss.sign(iss.claims()))
+	if !errors.Is(err, auth.ErrServiceUnavailable) {
+		t.Fatalf("err = %v, want auth.ErrServiceUnavailable", err)
+	}
+}
+
+func TestNew_OversizedDiscoveryIsRejected(t *testing.T) {
+	iss := newTestIssuer(t)
+	iss.discoveryHuge.Store(true)
+	_, err := oidc.New(context.Background(), oidc.Config{Issuer: iss.URL(), Audience: "a"})
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v, want a too-large error", err)
+	}
+}
+
+func TestAuthenticate_JWKSRedirectIsRefused(t *testing.T) {
+	iss := newTestIssuer(t)
+	a := newAuthenticator(t, iss)
+	iss.jwksRedirect.Store(true)
+	_, err := a.Authenticate(context.Background(), iss.sign(iss.claims()))
+	if !errors.Is(err, auth.ErrServiceUnavailable) {
+		t.Fatalf("err = %v, want auth.ErrServiceUnavailable", err)
+	}
+	if iss.jwksRealHits.Load() != 0 {
+		t.Error("the redirect was followed")
+	}
+}
+
+func TestNew_NegativeRefreshIntervalIsRejected(t *testing.T) {
+	iss := newTestIssuer(t)
+	_, err := oidc.New(context.Background(), oidc.Config{Issuer: iss.URL(), Audience: "a", JWKSRefreshMinInterval: -time.Second})
+	if err == nil || !strings.Contains(err.Error(), "refresh interval must not be negative") {
+		t.Fatalf("err = %v", err)
 	}
 }

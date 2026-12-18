@@ -259,6 +259,15 @@ authn, err := oidc.New(ctx, oidc.Config{
 - **Caídas:** si refrescar las JWKS falla por red, timeout o un 5xx del emisor,
   el error envuelve `auth.ErrServiceUnavailable` (503). Los tokens firmados con
   una clave ya en caché siguen validando mientras el emisor está caído.
+- **Límites hacia el emisor:** las respuestas (discovery y JWKS) no pueden pasar
+  de 1 MiB y no se siguen redirecciones; en ambos casos falla la llamada
+  (`ErrServiceUnavailable` al refrescar claves). Las JWKS se vuelven a
+  descargar como mucho una vez cada `Config.JWKSRefreshMinInterval` (30 s por
+  defecto): un token con `kid` desconocido, o con firma que no verifica contra
+  las claves en caché, dentro de ese intervalo se rechaza con
+  `ErrUnauthenticated` sin llamar al emisor. Tras una rotación de claves, los
+  tokens de la clave nueva se aceptan como mucho ese tiempo después del primero
+  que la nombra.
 - **Revocación:** no hay introspección; un token emitido vale hasta su `exp`.
   Con `auth/zitadel` y `Config.Introspection` se puede acotar esa ventana.
 - **Transporte:** `HTTPTimeout` (10 s por defecto) acota cada request al
