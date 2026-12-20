@@ -16,7 +16,7 @@ import (
 
 func TestSpecAndRouterMatch(t *testing.T) {
 	openapitest.RoutesMatchSpec(t, api.Spec(), newMatrixRouter(t),
-		openapitest.Ignore("GET /healthz", "GET /readyz", "GET /livez", "GET /openapi.yaml"))
+		openapitest.Ignore("GET /healthz", "GET /readyz", "GET /livez", "GET /openapi.yaml", "GET /favicon.ico", "GET /icon.svg"))
 }
 
 func TestSchemasMatchVogelTypes(t *testing.T) {

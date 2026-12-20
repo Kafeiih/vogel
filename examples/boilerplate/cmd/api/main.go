@@ -218,6 +218,7 @@ func migrationSets() []migrationSet {
 // vogel:component worker begin
 // vogel:component worker end
 func runServer(migrateFirst bool) error {
+	printBanner(os.Stderr, stderrIsTerminal())
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
