@@ -26,7 +26,7 @@ Second half (create-bluprint-app upgrade, delegating the API here) lives in the 
 |---|---|---|---|---|
 | T1 | S2, S3, S4 (engine) | inline (no writer reason: one unit) | done | 62e1f49 |
 | T2 | S1, S5, S6, S7 (CLI, history hint, docs) | inline | done, verified | 17da602, fix below |
-| T3 | release v0.35.0 | inline | pending | |
+| T3 | release v0.35.0 | inline | done | PR #275, #276, tag v0.35.0 |
 
 ## Log
 - L1 (2026-12-20): "- debemos evaluar el sistema de update para bluprint y vogel de los proyectos antiguos"; after the proposal ("¿Arranco con la parte de vogel?"): "ya...".
@@ -35,3 +35,4 @@ Second half (create-bluprint-app upgrade, delegating the API here) lives in the 
 - L4: T2 RED observed (printUpgrade undefined), GREEN. Checks: scaffold + CLI tests, root suite -race, golangci 0 issues, check-generated all OK. E2E with real releases: v0.33.0 → v0.34.0 standalone (README local edit merged, tidy/build/tests pass, result equals fresh v0.34.0 except the local line) and monorepo services/api (identical to fresh v0.34.0). Next: independent verifier (risk item 1), then review, PR, release v0.35.0.
 - L5: Independent verifier (sonnet): S1, S3, S5, S6, S7 PASS; S2/S4 PARTIAL with one blocker: B1 the upgrade followed symlinks and overwrote files outside the repository (probe: tracked symlink cmd/api/main.go -> ../outside_main.go; upgrade reported "updated" and changed the outside file). Fix: plainPath (Lstat per component) — a symlink, a non-directory parent or a directory where the template has a file is reported as a conflict and never written; also covers note 6 (directory aborted the upgrade). Note 2: CLI now says a runtime failure may have left a partial upgrade and how to undo it. Regression test TestUpgradeNeverWritesThroughSymlinksOrOverDirectories (RED observed: "is a directory"), recheck of the verifier's probe: outside file md5 unchanged, outside dir empty, 3 conflicts, exit 1. Not taken (by design/spec): guard ignores ignored/skip-worktree files (harmless: only replaced when equal to the old template), exec bits reset silently, CRLF whole-file conflicts, vogel.json always replaced.
 - L6: Gentle AI review (risk, reliability lenses) approved over c54997c..6dac4c4, acknowledged review-3ca550db82d15591. Next: user OK for push, PR and release v0.35.0 (T3).
+- L7 (2026-12-20): Released: PR #275 (feature) and #276 (release) merged, tag v0.35.0 on e6720eb, release run green, module resolves (`go run ...@v0.35.0 upgrade --help`). create-bluprint-app 0.16.0 delegates its API step to it.
