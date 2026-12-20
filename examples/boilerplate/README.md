@@ -304,6 +304,12 @@ Verificación:
 curl -s localhost:8080/healthz
 ```
 
+En una terminal, la API arranca mostrando la firma `vk` en braille; en Docker,
+CI o producción, sin terminal, no la imprime y el log queda igual. Al abrirla
+en el navegador, la pestaña muestra el ícono VimK: `/favicon.ico` y `/icon.svg`
+son públicos como `/healthz`, salen de `internal/interfaces/http/brand/`
+(embebidos en el binario) y se cachean por un día.
+
 <!-- vogel:component worker begin -->
 El worker se arranca aparte:
 

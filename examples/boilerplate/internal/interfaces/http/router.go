@@ -104,6 +104,10 @@ func NewRouter(deps Dependencies) *chi.Mux {
 			r.Get("/openapi.yaml", openapi.ServeSpec(api.Spec()).ServeHTTP)
 		}
 
+		// The VimK icon, for the browser tab of whoever opens the API.
+		r.Get("/favicon.ico", serveIcon("favicon.ico", "image/x-icon"))
+		r.Get("/icon.svg", serveIcon("icon.svg", "image/svg+xml"))
+
 		r.Get("/healthz", deps.HealthHandler.Check)
 		r.Get("/readyz", deps.HealthHandler.Ready)
 		r.Get("/livez", deps.HealthHandler.Live)
