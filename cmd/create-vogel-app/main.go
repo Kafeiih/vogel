@@ -110,6 +110,9 @@ with --with and --without.
 Nothing is pushed or created remotely: the command ends by printing the
 ` + "`gh repo create`" + ` command to publish the repository.
 
+To bring the template changes of a newer release into a service generated
+before, run create-vogel-app upgrade (see create-vogel-app upgrade --help).
+
 Flags:
 `
 
@@ -184,6 +187,9 @@ func parseArgs(args []string) (*config, error) {
 	if err := scaffold.ValidateName(cfg.name); err != nil {
 		return nil, err
 	}
+	if cfg.name == upgradeCommand {
+		return nil, errors.New(`"upgrade" is a subcommand, not a project name: choose another <name>`)
+	}
 	if err := scaffold.ValidateAuth(cfg.auth); err != nil {
 		return nil, fmt.Errorf("--auth: %w", err)
 	}
@@ -204,6 +210,9 @@ func parseArgs(args []string) (*config, error) {
 }
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, interactive bool) int {
+	if len(args) > 0 && args[0] == upgradeCommand {
+		return runUpgrade(ctx, args[1:], stdout, stderr)
+	}
 	cfg, err := parseArgs(args)
 	if errors.Is(err, flag.ErrHelp) {
 		newFlagSet(&config{}, stdout).Usage()

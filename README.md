@@ -127,16 +127,36 @@ opcionales que se conservaron. El `require` de vogel en `go.mod` sube con cada
 actualización de la librería; `version` sigue diciendo de qué plantilla salió
 el código copiado (Dockerfile, handlers, configuración, workflows).
 
-Para traer los cambios de la plantilla de una versión nueva:
+Para traer los cambios de la plantilla de una versión nueva, desde el
+servicio y con el árbol de git sin cambios pendientes:
 
-1. Generar, en directorios temporales, la versión de `version` y la nueva, con
-   las mismas opciones (`--owner`, `--auth`, `--authz`, `--subdir` y
-   `--with`/`--without` para dejar exactamente `components`), con `--no-git`.
-2. La diferencia entre las dos es lo que cambió en la plantilla; aplicarla al
-   servicio (por ejemplo con `git apply --3way`) y resolver los conflictos con
-   lo que se modificó a mano. Con `--subdir`, la diferencia incluye los
-   workflows y el `dependabot.yml` de la raíz del repositorio.
-3. Actualizar `version` en `vogel.json`.
+```bash
+go run github.com/kafeiih/vogel/cmd/create-vogel-app@vX.Y.Z upgrade
+```
+
+`upgrade` lee `vogel.json`, genera en un directorio temporal la plantilla de
+`version` y la de vX.Y.Z con las mismas opciones, y combina cada archivo en
+tres vías:
+
+- si el servicio no lo tocó, lo reemplaza por el nuevo;
+- si los dos lo cambiaron, mezcla los cambios y deja los conflictos marcados
+  entre `<<<<<<< actual` y `>>>>>>> vX.Y.Z` (un binario en conflicto queda
+  como estaba);
+- agrega los archivos nuevos y borra los que la plantilla quitó, salvo que el
+  servicio los haya cambiado;
+- no toca los archivos que solo existen en el servicio.
+
+Con `--subdir`, también actualiza los workflows y el `dependabot.yml` de la
+raíz del repositorio. Los componentes que agrega una versión nueva quedan con
+su valor por defecto. Al final actualiza `vogel.json`, lista lo que hizo y
+termina con código 1 si quedan conflictos. Nunca hace commit: el resultado se
+revisa con `git diff`, y después de resolver los conflictos se corre
+`go mod tidy`.
+
+Un servicio generado antes de `vogel.json` (v0.32.0) no tiene de dónde leer
+sus opciones: `upgrade` muestra el `vogel.json` a escribir, con la versión que
+encuentra en el historial de git (el primer commit, o su `go.mod` en un
+monorepo).
 
 Un servicio generado con `--from` registra la versión que pide su `go.mod`,
 pero su código salió de ese checkout local.
