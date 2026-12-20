@@ -136,7 +136,7 @@ func newFlagSet(cfg *config, output io.Writer) *flag.FlagSet {
 	fs.BoolVar(&cfg.skipTidy, "skip-tidy", false, "do not run go mod tidy (offline use; run it yourself later)")
 	fs.BoolVar(&cfg.skipChecks, "skip-checks", false, "do not check that the generated Go code is gofmt-formatted")
 	fs.Usage = func() {
-		write(fs.Output(), usageHeader)
+		write(fs.Output(), banner, "\n\n", usageHeader)
 		printFlags(fs)
 		write(fs.Output(), usageFooter)
 	}
@@ -214,6 +214,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return exitUsage
 	}
 	ask := interactive && !cfg.yes
+	if ask {
+		// Blank lines around it, apart from the shell and the prompts.
+		write(stdout, "\n", banner, "\n\n")
+	}
 	in := newLineReader(stdin)
 
 	if cfg.version == "" && cfg.from == "" {

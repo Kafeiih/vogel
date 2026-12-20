@@ -7,6 +7,10 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+### Agregado
+
+- **`create-vogel-app` muestra la firma `vk`** (el mismo arte en braille de `create-bluprint-app`) al inicio del modo interactivo y de `--help`. Una ejecución con `--yes` o sin terminal (CI, `create-bluprint-app`) no la imprime, así que su salida no cambia.
+
 ## [0.32.0] — 2026-12-19
 
 ### Agregado
