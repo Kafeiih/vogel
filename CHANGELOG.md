@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.34.0] — 2026-12-20
+
 ### Agregado
 
 - **Boilerplate: la firma VimK en la API.** Al arrancar en una terminal (`make run`), la API muestra la firma `vk` en braille; sin terminal (Docker, CI, producción) no la imprime y el log no cambia. Sirve además `GET /favicon.ico` y `GET /icon.svg` con el ícono VimK, embebidos en el binario, públicos como `/healthz` y con `Cache-Control: public, max-age=86400`, para que la pestaña del navegador lo muestre al abrir la API. Ninguna ruta existente cambia.
