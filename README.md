@@ -104,6 +104,43 @@ Límites conocidos:
   servicio antes de crearlo. Si no, sumale a mano las entradas `gomod`, `docker` y
   `docker-compose` con los directorios del servicio.
 
+### Con qué se generó: `vogel.json`
+
+En la raíz del servicio (en `services/api` con `--subdir`) queda un
+`vogel.json` con la versión de vogel cuya plantilla se copió y las opciones con
+que se generó:
+
+```json
+{
+  "version": "v0.31.0",
+  "name": "mi-servicio",
+  "owner": "kafeiih",
+  "module": "github.com/kafeiih/mi-servicio",
+  "auth": "zitadel",
+  "authz": "cerbos",
+  "components": ["worker", "notification", "cerbos"]
+}
+```
+
+`subdir` aparece solo en un monorepo. `components` son los componentes
+opcionales que se conservaron. El `require` de vogel en `go.mod` sube con cada
+actualización de la librería; `version` sigue diciendo de qué plantilla salió
+el código copiado (Dockerfile, handlers, configuración, workflows).
+
+Para traer los cambios de la plantilla de una versión nueva:
+
+1. Generar, en directorios temporales, la versión de `version` y la nueva, con
+   las mismas opciones (`--owner`, `--auth`, `--authz`, `--subdir` y
+   `--with`/`--without` para dejar exactamente `components`), con `--no-git`.
+2. La diferencia entre las dos es lo que cambió en la plantilla; aplicarla al
+   servicio (por ejemplo con `git apply --3way`) y resolver los conflictos con
+   lo que se modificó a mano. Con `--subdir`, la diferencia incluye los
+   workflows y el `dependabot.yml` de la raíz del repositorio.
+3. Actualizar `version` en `vogel.json`.
+
+Un servicio generado con `--from` registra la versión que pide su `go.mod`,
+pero su código salió de ese checkout local.
+
 ## SBOM de cada versión
 
 Cada tag `v*` publica un release con el SBOM (CycloneDX 1.6, JSON) de los dos
