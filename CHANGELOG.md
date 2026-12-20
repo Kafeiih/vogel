@@ -7,6 +7,22 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+### Agregado
+
+- **`create-vogel-app upgrade --json`: el resultado para agentes y scripts.**
+  Imprime en stdout un solo objeto JSON (`"schema": "vogel.upgrade/v1"`): los
+  archivos actualizados, combinados, agregados, quitados, en conflicto,
+  conservados y borrados; el changelog de la plantilla entre las dos versiones;
+  los pasos siguientes como comandos con su directorio (`go mod tidy`, build y
+  tests, `git diff`) y el código de salida. El progreso pasa a stderr. Las
+  negativas y los errores también son un objeto, con `error.code`,
+  `error.message` y, sin `vogel.json`, el registro sugerido. Los códigos de
+  salida no cambian.
+- **`upgrade` muestra por qué cambió la plantilla.** Lee el `CHANGELOG.md` del
+  tarball de la versión nueva (el que ya descarga) y, al final de su salida,
+  imprime las entradas de las versiones posteriores a la registrada hasta la
+  nueva.
+
 ## [0.35.0] — 2026-12-20
 
 ### Agregado

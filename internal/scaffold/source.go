@@ -43,6 +43,9 @@ type Fetcher struct {
 	Client *http.Client
 	// MaxBytes caps the extracted size; it defaults to DefaultMaxExtractBytes.
 	MaxBytes int64
+	// Changelog, when set, receives the release's CHANGELOG.md (the
+	// repository root's, not part of the boilerplate) if the tarball has one.
+	Changelog func(data []byte)
 }
 
 // Fetch downloads the tarball of version and extracts its
@@ -54,7 +57,9 @@ func (f *Fetcher) Fetch(ctx context.Context, version, dest string) error {
 	base := DefaultTarballBaseURL
 	client := &http.Client{Timeout: defaultHTTPTimeout}
 	limit := DefaultMaxExtractBytes
+	var changelog func([]byte)
 	if f != nil {
+		changelog = f.Changelog
 		if f.BaseURL != "" {
 			base = f.BaseURL
 		}
@@ -78,7 +83,7 @@ func (f *Fetcher) Fetch(ctx context.Context, version, dest string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download vogel %s from %s: unexpected status %s", version, url, resp.Status)
 	}
-	if err := ExtractBoilerplate(io.LimitReader(resp.Body, maxDownloadBytes), dest, limit); err != nil {
+	if err := extractBoilerplate(io.LimitReader(resp.Body, maxDownloadBytes), dest, limit, changelog); err != nil {
 		return fmt.Errorf("vogel %s: %w", version, err)
 	}
 	return nil
@@ -91,6 +96,12 @@ func (f *Fetcher) Fetch(ctx context.Context, version, dest string) error {
 // skipped. maxBytes caps the total size of the extracted files, and at most
 // maxTarEntries entries are read.
 func ExtractBoilerplate(r io.Reader, dest string, maxBytes int64) error {
+	return extractBoilerplate(r, dest, maxBytes, nil)
+}
+
+// extractBoilerplate is ExtractBoilerplate that also hands the repository's
+// CHANGELOG.md, when there is one, to changelog.
+func extractBoilerplate(r io.Reader, dest string, maxBytes int64, changelog func([]byte)) error {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return fmt.Errorf("read tarball: %w", err)
@@ -136,6 +147,17 @@ func ExtractBoilerplate(r io.Reader, dest string, maxBytes int64) error {
 			top = first
 		} else if first != top {
 			return fmt.Errorf("tarball has more than one top-level directory (%q and %q)", top, first)
+		}
+		if changelog != nil && name == top+"/CHANGELOG.md" && hdr.Typeflag == tar.TypeReg {
+			if hdr.Size > maxChangelogBytes {
+				return fmt.Errorf("CHANGELOG.md exceeds %d bytes", maxChangelogBytes)
+			}
+			data, err := io.ReadAll(io.LimitReader(tr, maxChangelogBytes))
+			if err != nil {
+				return fmt.Errorf("read tarball: %w", err)
+			}
+			changelog(data)
+			continue
 		}
 		rel, ok := strings.CutPrefix(name, top+"/"+boilerplateDir)
 		if !ok || (rel != "" && rel[0] != '/') {

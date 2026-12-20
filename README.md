@@ -160,6 +160,17 @@ sus opciones: `upgrade` muestra el `vogel.json` a escribir, con la versión que
 encuentra en el historial de git (el primer commit, o su `go.mod` en un
 monorepo).
 
+Al final muestra también las entradas del CHANGELOG de vogel entre las dos
+versiones: por qué cambió la plantilla, que es lo que hace falta para resolver
+bien un conflicto.
+
+Para agentes y scripts, `upgrade --json` imprime en stdout un solo objeto JSON
+(`"schema": "vogel.upgrade/v1"`) con los archivos de cada tipo, ese changelog,
+los pasos siguientes como comandos con su directorio y el código de salida; el
+progreso va a stderr. Una negativa o un error también es un objeto, con
+`error.code` (`usage`, `no-record`, `failed` o `interrupted`), `error.message`
+y, sin `vogel.json`, el registro sugerido en `error.record`.
+
 Un servicio generado con `--from` registra la versión que pide su `go.mod`,
 pero su código salió de ese checkout local.
 
