@@ -232,7 +232,12 @@ func TestGenerateFromLocalWithVersion(t *testing.T) {
 // fixtureTarball packs testdata/template the way codeload serves a tag.
 func fixtureTarball(t *testing.T, top string) []byte {
 	t.Helper()
-	root := fakeVogelRoot(t)
+	return treeTarball(t, fakeVogelRoot(t), top)
+}
+
+// treeTarball packs root as a codeload tarball whose entries start with top.
+func treeTarball(t *testing.T, root, top string) []byte {
+	t.Helper()
 	var entries []tarEntry
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
