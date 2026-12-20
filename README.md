@@ -1,5 +1,7 @@
 # vogel
 
+<p align="center"><img src=".github/vimk.svg" alt="VimK" width="240"></p>
+
 `vogel` es la base compartida en Go extraída de `go-bluprint`, el ancestro común
 de `go-crucible` y `go-licencias`. Contiene los paquetes que una auditoría de los
 tres repositorios estableció como comprobadamente compartibles: puertos/adaptadores
