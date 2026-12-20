@@ -125,7 +125,7 @@ func TestPrintUpgrade(t *testing.T) {
 		"from vogel v0.33.0 to v0.34.0",
 		"updated   README.md", "merged    Makefile", "added     docs/new.md", "removed   old.txt",
 		"conflict  cmd/api/main.go", "kept      notes.md", "deleted   scripts/run.sh",
-		"cache", "<<<<<<< actual", "go mod tidy", "git diff", "Nothing was committed",
+		"cache", "<<<<<<< actual", "a symlink", "go mod tidy", "git diff", "Nothing was committed",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("output lacks %q:\n%s", want, s)

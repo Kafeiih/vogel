@@ -98,6 +98,7 @@ func runUpgrade(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		if errors.As(err, &ue) {
 			return exitUsage
 		}
+		writeln(stderr, "create-vogel-app: the upgrade may have stopped partway; `git status` shows the files it wrote and `git restore .` undoes them")
 		return exitFailure
 	}
 	subdir := ""
@@ -145,7 +146,7 @@ func printUpgrade(w io.Writer, res *scaffold.UpgradeResult, subdir string) int {
 	writeln(w, "\nNext steps:")
 	step := 1
 	if len(res.Conflicts) > 0 {
-		printf(w, "  %d. Resolve the conflicts: search for <<<<<<< actual. A binary conflict kept\n     the service's file; take the template's from vogel %s if you want it.\n", step, res.To)
+		printf(w, "  %d. Resolve the conflicts: search for <<<<<<< actual. A binary file, a symlink\n     or a directory where the template has a file was left as it was; take the\n     template's from vogel %s if you want it.\n", step, res.To)
 		step++
 	}
 	printf(w, "  %d. Run `go mod tidy` in %s, then build and test.\n", step, service)

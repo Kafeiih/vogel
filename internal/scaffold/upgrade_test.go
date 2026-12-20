@@ -332,3 +332,50 @@ func TestUpgradeRefuses(t *testing.T) {
 		}
 	})
 }
+
+func TestUpgradeNeverWritesThroughSymlinksOrOverDirectories(t *testing.T) {
+	f := releaseServer(t, map[string]func(string){"v0.10.0": v0_10_0, "v0.11.0": v0_11_0})
+	root, dir := generateService(t, f, "")
+	outside := t.TempDir()
+
+	// README.md (changed by the template) is a symlink to a file outside
+	// the repository; docs/ (where the template adds a file) is a symlink
+	// to a directory outside; cmd/api/main.go became a directory.
+	mustWrite(t, filepath.Join(outside, "README.md"), "outside\n", 0o644)
+	if err := os.Remove(filepath.Join(dir, "README.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "README.md"), filepath.Join(dir, "README.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "cmd/api/main.go")); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(dir, "cmd/api/main.go/keep.txt"), "dir\n", 0o644)
+	commitAll(t, root)
+
+	res, err := Upgrade(context.Background(), UpgradeOptions{Dir: dir, Version: "v0.11.0", Fetcher: f, SkipTidy: true})
+	if err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	for _, p := range []string{"README.md", "cmd/api/main.go", "docs/upgrade.md"} {
+		if !slices.Contains(res.Conflicts, p) {
+			t.Errorf("Conflicts = %v, want it to hold %s", res.Conflicts, p)
+		}
+	}
+	if s := readFile(t, filepath.Join(outside, "README.md")); s != "outside\n" {
+		t.Errorf("a file outside the repository was written: %q", s)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "upgrade.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a file was added outside the repository")
+	}
+	if s := readFile(t, filepath.Join(dir, "cmd/api/main.go/keep.txt")); s != "dir\n" {
+		t.Errorf("the directory in place of a template file changed: %q", s)
+	}
+	if !slices.Contains(res.Updated, "go.mod") {
+		t.Errorf("the rest of the upgrade did not run: Updated = %v", res.Updated)
+	}
+}

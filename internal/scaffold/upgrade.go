@@ -204,6 +204,9 @@ func Upgrade(ctx context.Context, opts UpgradeOptions) (*UpgradeResult, error) {
 	for _, rel := range unionKeys(oldFiles, newFiles) {
 		if rel == record {
 			// The record always describes the new release.
+			if plain, err := m.plainPath(rel); err != nil || !plain {
+				return nil, fmt.Errorf("%s is not a regular file inside %s: %w", rel, root, err)
+			}
 			if err := m.write(rel, newFiles[rel]); err != nil {
 				return nil, err
 			}
@@ -298,6 +301,17 @@ type merger struct {
 // apply applies the template change of one file; inOld and inNew report
 // whether it exists in each release.
 func (m *merger) apply(rel string, old templateFile, inOld bool, neu templateFile, inNew bool) error {
+	if inOld && inNew && bytes.Equal(old.content, neu.content) && isExec(old.mode) == isExec(neu.mode) {
+		return nil // the template did not change it
+	}
+	plain, err := m.plainPath(rel)
+	if err != nil {
+		return err
+	}
+	if !plain {
+		m.res.Conflicts = append(m.res.Conflicts, rel)
+		return nil
+	}
 	path := filepath.Join(m.root, filepath.FromSlash(rel))
 	cur, err := os.ReadFile(path) //nolint:gosec // a path of the template inside the service
 	exists := err == nil
@@ -382,6 +396,31 @@ func (m *merger) merge(rel string, cur, base []byte, neu templateFile) error {
 		m.res.Merged = append(m.res.Merged, rel)
 	}
 	return nil
+}
+
+// plainPath reports whether rel can be written without leaving the
+// repository: no component of it is a symlink, every parent is a directory
+// and the file itself, when it exists, is a regular file.
+func (m *merger) plainPath(rel string) (bool, error) {
+	parts := strings.Split(rel, "/")
+	cur := m.root
+	for i, part := range parts {
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return true, nil // the rest is created as plain directories
+		case err != nil:
+			return false, err
+		case info.Mode()&fs.ModeSymlink != 0:
+			return false, nil
+		case i < len(parts)-1 && !info.IsDir():
+			return false, nil
+		case i == len(parts)-1 && !info.Mode().IsRegular():
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (m *merger) write(rel string, f templateFile) error {
