@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-12-19
+
 ### Agregado
 
 - **`create-vogel-app` registra con qué se generó cada servicio en `vogel.json`**, en la raíz del servicio (en `--subdir` dentro de un monorepo): la versión de la plantilla, `name`, `owner`, `module`, `subdir` (solo en un monorepo), `auth`, `authz` y los componentes conservados. El `require` de vogel en `go.mod` sube con cada actualización; `version` sigue diciendo de qué plantilla salió el código copiado, para poder traer los cambios de una plantilla nueva (README, «Con qué se generó»). El archivo entra en el primer commit.
