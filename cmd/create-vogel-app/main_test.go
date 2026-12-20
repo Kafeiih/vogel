@@ -116,6 +116,39 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
+func TestBannerOnHelpAndInteractiveRuns(t *testing.T) {
+	if r := runCLI(t, "", false, "--help"); !strings.HasPrefix(r.stdout, banner+"\n\n") {
+		t.Fatalf("--help does not start with the banner:\n%s", r.stdout)
+	}
+	root := fakeVogelRoot(t)
+	dir := filepath.Join(t.TempDir(), "billing")
+	r := runCLI(t, "acme\n\n\n\n\n", true, "billing", "--from", root, "--dir", dir, "--no-git", "--skip-tidy")
+	if r.code != exitOK {
+		t.Fatalf("exit = %d; stderr:\n%s", r.code, r.stderr)
+	}
+	if !strings.HasPrefix(r.stdout, "\n"+banner+"\n\n") {
+		t.Fatalf("an interactive run does not start with the banner:\n%s", r.stdout)
+	}
+}
+
+func TestNoBannerWithoutPrompts(t *testing.T) {
+	root := fakeVogelRoot(t)
+	for name, terminal := range map[string]bool{"--yes": true, "no terminal": false} {
+		dir := filepath.Join(t.TempDir(), "billing")
+		args := []string{"billing", "--owner", "acme", "--from", root, "--dir", dir, "--no-git", "--skip-tidy"}
+		if name == "--yes" {
+			args = append(args, "--yes")
+		}
+		r := runCLI(t, "", terminal, args...)
+		if r.code != exitOK {
+			t.Fatalf("%s: exit = %d; stderr:\n%s", name, r.code, r.stderr)
+		}
+		if strings.Contains(r.stdout+r.stderr, "⣿") {
+			t.Fatalf("%s printed the banner:\n%s", name, r.stdout)
+		}
+	}
+}
+
 func TestNonInteractiveRun(t *testing.T) {
 	root := fakeVogelRoot(t)
 	dir := filepath.Join(t.TempDir(), "billing")
