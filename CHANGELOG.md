@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-12-20
+
 ### Agregado
 
 - **`create-vogel-app upgrade --json`: el resultado para agentes y scripts.**
