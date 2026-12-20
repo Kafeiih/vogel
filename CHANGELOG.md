@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.31.0] — 2026-12-19
+
 ### Agregado
 
 - **`document/firmagob`: `document.Signer` contra FirmaGob, la firma electrónica avanzada (FEA) del Estado de Chile**, sin SDK, solo PDF (API Firma v2, `POST {base}/firma/v2/files/tickets`).
@@ -19,6 +21,10 @@ Todos los cambios relevantes de `vogel`. El formato sigue
   - **Pruebas:** un test en vivo contra el ambiente de pruebas (solo firma desatendida) detrás del tag `firmagob_live`, con las credenciales en variables de entorno `FIRMAGOB_*`.
   - **Estabilidad:** experimental (`docs/STABILITY.md`).
 - **`document`: la documentación del paquete y de `Signer` apunta a `document/firmagob`.** Solo documentación; la interfaz no cambia.
+
+### Cambiado
+
+- **Dependencias:** suben las del grupo `gomod-root` (AWS SDK 1.50, `credentials` 1.22, `service/s3` 1.119, `zitadel/oidc` 3.55.1, gRPC 1.86, `golang.org/x/text` 0.45), que pasan a ser las versiones mínimas para quien consume `vogel`. En el boilerplate, `oapi-codegen` 2.9.0 con el código regenerado (las respuestas HTTP no cambian) y la imagen de Gotenberg 9.14.0 en `docker-compose`. La API no cambia.
 
 ## [0.30.1] — 2026-12-18
 
