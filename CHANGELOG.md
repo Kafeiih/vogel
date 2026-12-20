@@ -18,6 +18,13 @@ Todos los cambios relevantes de `vogel`. El formato sigue
   negativas y los errores también son un objeto, con `error.code`,
   `error.message` y, sin `vogel.json`, el registro sugerido. Los códigos de
   salida no cambian.
+- **Guía para agentes en cada servicio generado.** `AGENTS.md` (estructura,
+  comandos y cómo actualizar desde la plantilla, sin las partes de los
+  componentes quitados), `CLAUDE.md`, que lo importa, y el skill
+  `.claude/skills/vogel-upgrade/SKILL.md` con el procedimiento de
+  `upgrade --json` de punta a punta. En modo monorepo (`--subdir`) no se
+  escribe `.claude/`. El `.gitignore` de vogel ignora ahora solo el `.claude/`
+  de la raíz, para que el de la plantilla se publique.
 - **`upgrade` muestra por qué cambió la plantilla.** Lee el `CHANGELOG.md` del
   tarball de la versión nueva (el que ya descarga) y, al final de su salida,
   imprime las entradas de las versiones posteriores a la registrada hasta la

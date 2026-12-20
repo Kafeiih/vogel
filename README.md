@@ -160,6 +160,14 @@ sus opciones: `upgrade` muestra el `vogel.json` a escribir, con la versión que
 encuentra en el historial de git (el primer commit, o su `go.mod` en un
 monorepo).
 
+Cada servicio generado trae `AGENTS.md` (estructura, comandos y cómo
+actualizarse), `CLAUDE.md`, que lo importa, y el skill
+`.claude/skills/vogel-upgrade`, que lleva a un agente por todo el
+procedimiento: árbol limpio, `upgrade --json`, resolver los conflictos con el
+changelog a la vista, `go mod tidy`, build, tests y `git diff`, sin hacer
+commit. En un monorepo (`--subdir`) el skill no se escribe: lo pone la
+herramienta del monorepo.
+
 Al final muestra también las entradas del CHANGELOG de vogel entre las dos
 versiones: por qué cambió la plantilla, que es lo que hace falta para resolver
 bien un conflicto.
