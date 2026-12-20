@@ -69,6 +69,8 @@ type Result struct {
 	Dir      string
 	Module   string
 	Version  string // vogel version go.mod requires
+	Auth     string // auth adapter the project is wired to
+	Authz    string // authorization adapter the project is wired to
 	Kept     []string
 	Removed  []string
 	Cascaded []string
@@ -300,6 +302,8 @@ func (o *Options) render(ctx context.Context, dir string) (*Result, error) {
 		Kept:     sel.Kept(),
 		Removed:  sel.Removed(),
 		Cascaded: sel.Cascaded,
+		Auth:     adapters.auth,
+		Authz:    adapters.authz,
 	}
 	if o.From != "" {
 		res.LocalReplace = o.From
@@ -489,6 +493,9 @@ func (o *Options) finish(ctx context.Context, dir string, res *Result) error {
 			return err
 		}
 		res.Version = mod.require(VogelModule)
+	}
+	if err := o.writeRecord(dir, res); err != nil {
+		return err
 	}
 
 	if !o.SkipTidy {
