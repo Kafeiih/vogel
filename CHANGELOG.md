@@ -7,6 +7,8 @@ Todos los cambios relevantes de `vogel`. El formato sigue
 
 ## [Unreleased]
 
+## [0.35.0] — 2026-12-20
+
 ### Agregado
 
 - **`create-vogel-app upgrade`: trae los cambios de la plantilla a un servicio ya generado.** Lee `vogel.json`, genera en un directorio temporal la plantilla de esa versión y la de la versión destino (la del comando, o `--version`) con las mismas opciones, y combina cada archivo en tres vías con `git merge-file`: reemplaza lo que el servicio no tocó, mezcla lo que cambiaron los dos y deja los conflictos marcados (`<<<<<<< actual` / `>>>>>>> vX.Y.Z`), agrega y borra archivos según la plantilla sin perder cambios propios, y no toca lo que solo existe en el servicio. Con `subdir` también actualiza los workflows y el `dependabot.yml` de la raíz del monorepo. Exige el árbol de git sin cambios pendientes, nunca hace commit y termina con código 1 si quedan conflictos. A un servicio sin `vogel.json` le muestra cuál escribir, con la versión que encuentra en el historial. `upgrade` deja de servir como nombre de proyecto.
