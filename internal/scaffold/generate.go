@@ -143,6 +143,10 @@ func Generate(ctx context.Context, opts Options) (*Result, error) {
 			opts.logf("Moving the CI to %s", filepath.Join(root, ".github"))
 			err = relocateCI(dir, root, opts.Subdir)
 		}
+		if err == nil {
+			// The monorepo's own tooling owns agent skills; AGENTS.md stays.
+			err = os.RemoveAll(filepath.Join(dir, ".claude"))
+		}
 	}
 	if err != nil {
 		cleanupTarget(dir, created)

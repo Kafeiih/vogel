@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/kafeiih/vogel/internal/scaffold"
@@ -37,6 +39,12 @@ workflows and dependabot.yml of the repository root are upgraded too.
 The git worktree must have no uncommitted changes, so the upgrade can be
 reviewed and undone as a diff. The command never commits.
 
+With --json it prints one JSON object on stdout ("schema": "vogel.upgrade/v1"),
+for agents and scripts: the files of each kind, the template changelog
+between the two releases, the next steps as commands, and the exit code; a
+refusal or failure is an object with "error" (code, message and, without
+vogel.json, the suggested record). Progress goes to stderr.
+
 Flags:
 `
 
@@ -45,11 +53,12 @@ Exit codes: 0 upgraded, 1 upgraded with conflicts to resolve or runtime
 failure, 2 usage error, 130 interrupted (Ctrl-C).
 `
 
-func newUpgradeFlagSet(dir, version *string, output io.Writer) *flag.FlagSet {
+func newUpgradeFlagSet(dir, version *string, jsonOut *bool, output io.Writer) *flag.FlagSet {
 	fs := flag.NewFlagSet("create-vogel-app upgrade", flag.ContinueOnError)
 	fs.SetOutput(output)
 	fs.StringVar(dir, "dir", ".", "the service `directory`: the one holding vogel.json")
 	fs.StringVar(version, "version", "", "vogel release `vX.Y.Z` to upgrade to (default: the version this command was run at)")
+	fs.BoolVar(jsonOut, "json", false, "print the result as one JSON object on stdout, for agents and scripts")
 	fs.Usage = func() {
 		write(fs.Output(), banner, "\n\n", upgradeUsageHeader)
 		printFlags(fs)
@@ -60,12 +69,14 @@ func newUpgradeFlagSet(dir, version *string, output io.Writer) *flag.FlagSet {
 
 func runUpgrade(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var dir, version string
-	fs := newUpgradeFlagSet(&dir, &version, io.Discard)
+	var jsonOut bool
+	fs := newUpgradeFlagSet(&dir, &version, &jsonOut, io.Discard)
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
-		newUpgradeFlagSet(new(string), new(string), stdout).Usage()
+		newUpgradeFlagSet(new(string), new(string), new(bool), stdout).Usage()
 		return exitOK
 	}
+	jsonOut = jsonOut || slices.ContainsFunc(args, func(a string) bool { return a == "--json" || a == "-json" })
 	if err == nil && fs.NArg() > 0 {
 		err = fmt.Errorf("upgrade takes no arguments, got %q", fs.Args())
 	}
@@ -73,29 +84,53 @@ func runUpgrade(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		err = scaffold.ValidateVersion(version)
 	}
 	if err != nil {
+		if jsonOut {
+			return writeUpgradeError(stdout, "usage", err.Error(), exitUsage, nil)
+		}
 		printf(stderr, "create-vogel-app: %v\nRun 'create-vogel-app upgrade --help' for usage.\n", err)
 		return exitUsage
 	}
 	if version == "" {
 		if version, err = scaffold.BuildVersion(debug.ReadBuildInfo); err != nil {
+			if jsonOut {
+				return writeUpgradeError(stdout, "usage", err.Error(), exitUsage, nil)
+			}
 			printf(stderr, "create-vogel-app: %v\n", err)
 			return exitUsage
 		}
 	}
 
-	res, err := scaffold.Upgrade(ctx, scaffold.UpgradeOptions{Dir: dir, Version: version, Log: stdout})
+	log := stdout
+	if jsonOut {
+		log = stderr
+	}
+	res, err := scaffold.Upgrade(ctx, scaffold.UpgradeOptions{Dir: dir, Version: version, Log: log})
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:
+		if jsonOut {
+			return writeUpgradeError(stdout, "interrupted", "interrupted; review `git status` before retrying", exitInterrupted, nil)
+		}
 		writeln(stderr, "\ncreate-vogel-app: interrupted; review `git status` before retrying")
 		return exitInterrupted
 	case errors.Is(err, scaffold.ErrNoRecord):
-		printNoRecord(ctx, stderr, dir)
+		rec := suggestRecord(ctx, dir)
+		if jsonOut {
+			return writeUpgradeError(stdout, "no-record", fmt.Sprintf("%s has no vogel.json: write it with the options the service was generated with (the suggested record; check every field), then run upgrade again", dir), exitUsage, &rec)
+		}
+		printNoRecord(stderr, dir, rec)
 		return exitUsage
 	default:
-		printf(stderr, "create-vogel-app: %v\n", err)
 		var ue *scaffold.UsageError
-		if errors.As(err, &ue) {
+		usage := errors.As(err, &ue)
+		if jsonOut {
+			if usage {
+				return writeUpgradeError(stdout, "usage", err.Error(), exitUsage, nil)
+			}
+			return writeUpgradeError(stdout, "failed", err.Error()+"; the upgrade may have stopped partway: `git status` shows the files it wrote and `git restore .` undoes them", exitFailure, nil)
+		}
+		printf(stderr, "create-vogel-app: %v\n", err)
+		if usage {
 			return exitUsage
 		}
 		writeln(stderr, "create-vogel-app: the upgrade may have stopped partway; `git status` shows the files it wrote and `git restore .` undoes them")
@@ -105,7 +140,104 @@ func runUpgrade(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if rec, err := scaffold.ReadRecord(dir); err == nil {
 		subdir = rec.Subdir
 	}
+	if jsonOut {
+		return writeUpgradeJSON(stdout, res, subdir)
+	}
 	return printUpgrade(stdout, res, subdir)
+}
+
+// upgradeSchema names the JSON report of upgrade --json.
+const upgradeSchema = "vogel.upgrade/v1"
+
+type upgradeFiles struct {
+	Updated        []string `json:"updated"`
+	Merged         []string `json:"merged"`
+	Added          []string `json:"added"`
+	Removed        []string `json:"removed"`
+	Conflicts      []string `json:"conflicts"`
+	Kept           []string `json:"kept"`
+	DeletedLocally []string `json:"deletedLocally"`
+}
+
+type upgradeStep struct {
+	ID          string   `json:"id"`
+	Description string   `json:"description"`
+	Run         string   `json:"run,omitempty"`
+	Dir         string   `json:"dir,omitempty"`
+	Files       []string `json:"files,omitempty"`
+}
+
+type upgradeError struct {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	Record  *suggestedRecord `json:"record,omitempty"`
+}
+
+type upgradeReport struct {
+	Schema        string        `json:"schema"`
+	Root          string        `json:"root,omitempty"`
+	Subdir        string        `json:"subdir,omitempty"`
+	From          string        `json:"from,omitempty"`
+	To            string        `json:"to,omitempty"`
+	Files         *upgradeFiles `json:"files,omitempty"`
+	NewComponents []string      `json:"newComponents,omitempty"`
+	Changelog     string        `json:"changelog,omitempty"`
+	Next          []upgradeStep `json:"next,omitempty"`
+	ExitCode      int           `json:"exitCode"`
+	Error         *upgradeError `json:"error,omitempty"`
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// writeUpgradeJSON is printUpgrade for agents and scripts: one JSON object.
+func writeUpgradeJSON(w io.Writer, res *scaffold.UpgradeResult, subdir string) int {
+	service := "."
+	if subdir != "" {
+		service = subdir
+	}
+	code := exitOK
+	var next []upgradeStep
+	if len(res.Conflicts) > 0 {
+		code = exitFailure
+		next = append(next, upgradeStep{
+			ID:          "resolve-conflicts",
+			Description: "Resolve each conflict, keeping both the service's change and the template's (see changelog): text files hold markers between <<<<<<< actual and >>>>>>> " + res.To + "; a binary file, a symlink or a directory where the template has a file was left as it was.",
+			Files:       res.Conflicts,
+		})
+	}
+	next = append(next,
+		upgradeStep{ID: "go-mod-tidy", Description: "Update go.sum for the new go.mod.", Run: "go mod tidy", Dir: service},
+		upgradeStep{ID: "verify", Description: "Build and test the service.", Run: "go build ./... && go test ./...", Dir: service},
+		upgradeStep{ID: "review", Description: "Review the whole change; nothing was committed.", Run: "git status && git diff"},
+	)
+	return writeReport(w, upgradeReport{
+		Schema: upgradeSchema, Root: res.Root, Subdir: subdir, From: res.From, To: res.To,
+		Files: &upgradeFiles{
+			Updated: nonNil(res.Updated), Merged: nonNil(res.Merged), Added: nonNil(res.Added),
+			Removed: nonNil(res.Removed), Conflicts: nonNil(res.Conflicts), Kept: nonNil(res.Kept),
+			DeletedLocally: nonNil(res.DeletedLocally),
+		},
+		NewComponents: res.NewComponents, Changelog: res.Changelog, Next: next, ExitCode: code,
+	})
+}
+
+func writeUpgradeError(w io.Writer, code, message string, exit int, rec *suggestedRecord) int {
+	return writeReport(w, upgradeReport{Schema: upgradeSchema, ExitCode: exit, Error: &upgradeError{Code: code, Message: message, Record: rec}})
+}
+
+func writeReport(w io.Writer, r upgradeReport) int {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(r); err != nil {
+		return exitFailure
+	}
+	return r.ExitCode
 }
 
 // printUpgrade reports what Upgrade did and the next steps; it returns
@@ -138,6 +270,9 @@ func printUpgrade(w io.Writer, res *scaffold.UpgradeResult, subdir string) int {
 	if len(res.NewComponents) > 0 {
 		printf(w, "\nNew components, kept at their template default: %s. Delete their files to drop them.\n", strings.Join(res.NewComponents, ", "))
 	}
+	if res.Changelog != "" {
+		printf(w, "\nTemplate changes from %s to %s (vogel's CHANGELOG):\n\n%s\n", res.From, res.To, res.Changelog)
+	}
 
 	service := "."
 	if subdir != "" {
@@ -163,10 +298,24 @@ var (
 	moduleLine      = regexp.MustCompile(`(?m)^module\s+(\S+)`)
 )
 
-// printNoRecord explains how to write vogel.json for a service generated
-// before create-vogel-app recorded it, filled with what the repository
-// tells: the module, and the template release from its first commit.
-func printNoRecord(ctx context.Context, w io.Writer, dir string) {
+// suggestedRecord is the vogel.json to write for a service generated
+// before create-vogel-app recorded it.
+type suggestedRecord struct {
+	Version    string   `json:"version"`
+	Name       string   `json:"name"`
+	Owner      string   `json:"owner"`
+	Module     string   `json:"module"`
+	Subdir     string   `json:"subdir,omitempty"`
+	Auth       string   `json:"auth"`
+	Authz      string   `json:"authz"`
+	Components []string `json:"components"`
+	// versionFound says Version came from the git history.
+	versionFound bool
+}
+
+// suggestRecord fills the record with what the repository tells: the
+// module, and the template release from its first commit.
+func suggestRecord(ctx context.Context, dir string) suggestedRecord {
 	version, subdir := historyVersion(ctx, dir)
 	module := "github.com/<owner>/<name>"
 	if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil { //nolint:gosec // the service directory the user pointed the command at
@@ -181,10 +330,23 @@ func printNoRecord(ctx context.Context, w io.Writer, dir string) {
 			name = parts[2]
 		}
 	}
-	found := "the vogel release it was generated from"
-	if version == "" {
+	found := version != ""
+	if !found {
 		version = "vX.Y.Z"
-	} else {
+	}
+	return suggestedRecord{
+		Version: version, Name: name, Owner: owner, Module: module, Subdir: subdir,
+		Auth: scaffold.AuthZitadel, Authz: scaffold.AuthzCerbos,
+		Components:   []string{"worker", "notification", "cerbos", "storage", "tracing"},
+		versionFound: found,
+	}
+}
+
+// printNoRecord explains how to write vogel.json for a service generated
+// before create-vogel-app recorded it.
+func printNoRecord(w io.Writer, dir string, rec suggestedRecord) {
+	found := "the vogel release it was generated from"
+	if rec.versionFound {
 		found = "found in the git history; check it"
 	}
 
@@ -193,12 +355,12 @@ func printNoRecord(ctx context.Context, w io.Writer, dir string) {
 	writeln(w, "Write vogel.json there with the options it was generated with, then run upgrade again:")
 	writeln(w)
 	writeln(w, "{")
-	printf(w, "  %q: %q,    <- %s\n", "version", version, found)
-	printf(w, "  %q: %q,\n", "name", name)
-	printf(w, "  %q: %q,\n", "owner", owner)
-	printf(w, "  %q: %q,\n", "module", module)
-	if subdir != "" {
-		printf(w, "  %q: %q,    <- the service's path in the monorepo\n", "subdir", subdir)
+	printf(w, "  %q: %q,    <- %s\n", "version", rec.Version, found)
+	printf(w, "  %q: %q,\n", "name", rec.Name)
+	printf(w, "  %q: %q,\n", "owner", rec.Owner)
+	printf(w, "  %q: %q,\n", "module", rec.Module)
+	if rec.Subdir != "" {
+		printf(w, "  %q: %q,    <- the service's path in the monorepo\n", "subdir", rec.Subdir)
 	}
 	printf(w, "  %q: %q,    <- or %q\n", "auth", scaffold.AuthZitadel, scaffold.AuthOIDC)
 	printf(w, "  %q: %q,    <- or %q\n", "authz", scaffold.AuthzCerbos, scaffold.AuthzLocal)

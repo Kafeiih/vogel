@@ -100,6 +100,9 @@ type UpgradeResult struct {
 	// NewComponents are components the new release added and kept at their
 	// template default.
 	NewComponents []string
+	// Changelog holds the sections of the new release's CHANGELOG.md for
+	// the releases after From up to To: why the template changed.
+	Changelog string
 }
 
 type templateFile struct {
@@ -167,7 +170,14 @@ func Upgrade(ctx context.Context, opts UpgradeOptions) (*UpgradeResult, error) {
 	logf(opts.Log, "Generating the template of vogel %s", opts.Version)
 	newRoot := filepath.Join(tmp, "new")
 	var added []string
-	newRes, err := generatePristine(ctx, rec, opts, newRoot, opts.Version, func(m *Manifest) (Selection, error) {
+	var changelog []byte
+	newOpts := opts
+	newOpts.Fetcher = &Fetcher{}
+	if opts.Fetcher != nil {
+		*newOpts.Fetcher = *opts.Fetcher
+	}
+	newOpts.Fetcher.Changelog = func(data []byte) { changelog = data }
+	newRes, err := generatePristine(ctx, rec, newOpts, newRoot, opts.Version, func(m *Manifest) (Selection, error) {
 		var with, without []string
 		for _, n := range m.componentNames() {
 			switch {
@@ -185,7 +195,10 @@ func Upgrade(ctx context.Context, opts UpgradeOptions) (*UpgradeResult, error) {
 		return nil, fmt.Errorf("generating vogel %s: %w", opts.Version, err)
 	}
 
-	res := &UpgradeResult{From: rec.Version, To: opts.Version, Root: root}
+	res := &UpgradeResult{
+		From: rec.Version, To: opts.Version, Root: root,
+		Changelog: ChangelogBetween(changelog, rec.Version, opts.Version),
+	}
 	for _, n := range added {
 		if slices.Contains(newRes.Kept, n) {
 			res.NewComponents = append(res.NewComponents, n)

@@ -21,7 +21,7 @@ Thumbs.db
 *.key
 
 # Claude Code
-.claude
+/.claude
 
 # CodeGraph (indice local, por checkout)
 .codegraph/
